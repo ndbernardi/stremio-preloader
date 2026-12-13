@@ -2,11 +2,10 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-# Copiamos primero los package para aprovechar la caché de Docker
 COPY package*.json ./
-RUN npm install --production
 
-# Copiamos el código fuente
+RUN npm install --omit=dev
+
 COPY src ./src
 
 EXPOSE 7000

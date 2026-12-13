@@ -3,16 +3,18 @@ services:
   qbittorrent:
     image: lscr.io/linuxserver/qbittorrent:latest
     container_name: qbittorrent
+    env_file:
+      - .env.dev
     environment:
-      - PUID=1000
-      - PGID=1000
-      - TZ=America/Argentina/Buenos_Aires
-      - WEBUI_PORT=7001
-      - TORRENTING_PORT=7002
+      PUID: 1000
+      PGID: 1000
+      TZ: America/Argentina/Buenos_Aires
+      WEBUI_PORT: 7001
+      TORRENTING_PORT: 7002
     volumes:
       - ./qbit-config:/config
-      - mipc../stremio-preload/data/incomplete:/downloads/incomplete
-      - mipc../stremio-preload/data/completed:/downloads/completed
+      - ${INCOMPLETE_HOST_PATH}:/downloads/incomplete
+      - ${COMPLETED_HOST_PATH}:/downloads/completed
     ports:
       - "127.0.0.1:7001:7001"
       - "7002:7002/tcp"
@@ -27,11 +29,14 @@ services:
     depends_on:
       - qbittorrent
     env_file:
-      - .env
+      - .env.dev
     volumes:
-      - mipc../stremio-preload/data/incomplete:/downloads/incomplete
-      - mipc../stremio-preload/data/completed:/downloads/completed
+      - ${INCOMPLETE_HOST_PATH}:/downloads/incomplete
+      - ${COMPLETED_HOST_PATH}:/downloads/completed
     ports:
       - "7000:7000"
     restart: unless-stopped
+
+
+
 
