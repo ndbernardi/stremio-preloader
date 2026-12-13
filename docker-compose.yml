@@ -1,0 +1,34 @@
+services:
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Argentina/Buenos_Aires
+      - WEBUI_PORT=7001
+      - TORRENTING_PORT=7002
+    volumes:
+      - ./qbit-config:/config
+      # Verificá que estas rutas existan en tu Debian (SSD y HDD):
+      - /mnt/ssd/incomplete:/downloads/incomplete
+      - /mnt/hdd/completed:/downloads/completed
+    ports:
+      - "7001:7001"
+      - "7002:7002"
+      - "7002:7002/udp"
+    restart: unless-stopped
+
+  stremio-proxy:
+    build: .
+    container_name: stremio-proxy
+    depends_on:
+      - qbittorrent
+    env_file:
+      - .env
+    volumes:
+      - /mnt/ssd/incomplete:/downloads/incomplete
+      - /mnt/hdd/completed:/downloads/completed
+    ports:
+      - "7000:7000"
+    restart: unless-stopped
