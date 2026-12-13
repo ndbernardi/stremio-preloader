@@ -1,4 +1,3 @@
-
 services:
   qbittorrent:
     image: lscr.io/linuxserver/qbittorrent:latest
@@ -29,12 +28,13 @@ services:
     volumes:
       - ${INCOMPLETE_HOST_PATH}:/downloads/incomplete
       - ${COMPLETED_HOST_PATH}:/downloads/completed
+      - stremio-preloader-data:/app/data
     ports:
       - "7000:7000"
     env_file:
-    - .env.dev
+      - .env.dev
     restart: unless-stopped
 
-
-
+volumes:
+  stremio-preloader-data:
 

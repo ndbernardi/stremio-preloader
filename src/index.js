@@ -1,21 +1,25 @@
-
-
 const express = require('express');
 const cors = require('cors');
 const config = require('./config');
+const qbit = require('./qbit');
 
 const torrentsRoutes = require('./routes/torrents.routes');
+const stremioRoutes = require('./routes/stremio.routes');
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
 
+// Torrent management API
 app.use('/torrents', torrentsRoutes);
 
+// Stremio addon API
+app.use('/stremio', stremioRoutes);
+
+// qBittorrent health check
 app.get('/qbittorrent', async (req, res) => {
   try {
-    const qbit = require('./qbit');
     const info = await qbit.getApplicationInfo();
 
     res.json({

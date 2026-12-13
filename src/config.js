@@ -1,9 +1,9 @@
-
 require('dotenv').config();
 
 const path = require('path');
 
 const downloadDir = process.env.DOWNLOAD_DIR || '/downloads';
+const dataDir = process.env.DATA_DIR || '/app/data';
 
 module.exports = {
   port: parseInt(process.env.PORT, 10) || 7000,
@@ -17,13 +17,15 @@ module.exports = {
     pass: process.env.QBIT_PASS || '',
   },
 
-  torrentioUrl: (process.env.TORRENTIO_URL || 'https://strem.fun')
-    .replace(/\/$/, ''),
+  torrentioUrl: (
+    process.env.TORRENTIO_URL || 'https://torrentio.strem.fun'
+  ).replace(/\/$/, ''),
 
   paths: {
     base: downloadDir,
     incomplete: path.join(downloadDir, 'incomplete'),
     completed: path.join(downloadDir, 'completed'),
+    data: dataDir,
   },
 
   cache: {

@@ -1,4 +1,3 @@
-
 const axios = require('axios');
 const config = require('./config');
 
@@ -41,10 +40,6 @@ async function authenticate() {
         }
       );
 
-      // qBittorrent versions:
-      // Older: HTTP 200 + "Ok."
-      // Newer: HTTP 204 + empty response.
-
       if (response.status !== 200 && response.status !== 204) {
         throw new Error(
           `Authentication HTTP ${response.status}: ${String(response.data).slice(0, 300)}`
@@ -59,7 +54,6 @@ async function authenticate() {
 
       const cookies = response.headers['set-cookie'] || [];
 
-      // Supports SID and QBT_SID_<port>.
       const sessionHeader = cookies.find(cookie =>
         /^(SID|QBT_SID(?:_\d+)?)=/.test(cookie)
       );
@@ -108,7 +102,6 @@ async function request(method, endpoint, data = null, options = {}) {
 
   let response = await api.request(requestConfig);
 
-  // Session expired or rejected: authenticate and retry once.
   if (response.status === 401 || response.status === 403) {
     sessionCookie = null;
 
@@ -134,7 +127,6 @@ async function request(method, endpoint, data = null, options = {}) {
 
 async function getApplicationInfo() {
   const version = await request('GET', '/app/version');
-
   return { version };
 }
 
@@ -157,11 +149,19 @@ async function getTorrentByHash(hash) {
     throw new Error('Torrent hash is required');
   }
 
-  const torrents = await getTorrents({
-    hashes: hash,
-  });
+  const torrents = await getTorrents({ hashes: hash });
 
   return torrents.length > 0 ? torrents[0] : null;
+}
+
+async function getTorrentFiles(hash) {
+  if (!hash) {
+    throw new Error('Torrent hash is required');
+  }
+
+  return request('GET', '/torrents/files', null, {
+    params: { hash },
+  });
 }
 
 // --------------------------------------------------
@@ -274,6 +274,7 @@ module.exports = {
 
   getTorrents,
   getTorrentByHash,
+  getTorrentFiles,
   addMagnet,
 
   pauseTorrent,
