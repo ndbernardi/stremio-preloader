@@ -7,16 +7,17 @@ services:
       PGID: 1000
       TZ: America/Argentina/Buenos_Aires
       WEBUI_PORT: 7001
-      TORRENTING_PORT: 7002
+      TORRENTING_PORT: 61205
     volumes:
       - ./qbit-config:/config
       - ${INCOMPLETE_HOST_PATH}:/downloads/incomplete
       - ${COMPLETED_HOST_PATH}:/downloads/completed
     ports:
-      - "127.0.0.1:7001:7001"
-      - "7002:7002/tcp"
-      - "7002:7002/udp"
+      - "7001:7001"
+      - "61205:61205/tcp"
+      - "61205:61205/udp"
     restart: unless-stopped
+
 
   stremio-proxy:
     build:

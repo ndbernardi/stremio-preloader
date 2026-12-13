@@ -1,6 +1,15 @@
+
 require('dotenv').config();
 
 const path = require('path');
+
+const hostIp = process.env.HOST_IP?.trim();
+
+if (!hostIp) {
+  throw new Error(
+    '[Config] HOST_IP is required. Check your environment configuration.'
+  );
+}
 
 const downloadDir = process.env.DOWNLOAD_DIR || '/downloads';
 const dataDir = process.env.DATA_DIR || '/app/data';
@@ -8,7 +17,7 @@ const dataDir = process.env.DATA_DIR || '/app/data';
 module.exports = {
   port: parseInt(process.env.PORT, 10) || 7000,
 
-  hostIp: process.env.HOST_IP || '127.0.0.1',
+  hostIp,
 
   qbit: {
     url: (process.env.QBIT_URL || 'http://qbittorrent:7001')
