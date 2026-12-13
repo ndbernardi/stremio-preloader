@@ -1,4 +1,5 @@
 
+
 const axios = require('axios');
 const fs = require('fs');
 const fsPromises = require('fs/promises');
@@ -149,6 +150,38 @@ function buildMagnet(stream) {
 }
 
 // --------------------------------------------------
+// ETA
+// --------------------------------------------------
+
+function formatEta(eta) {
+  const seconds = Number(eta);
+
+  // qBittorrent utiliza 8640000 para indicar ETA desconocido.
+  if (
+    !Number.isFinite(seconds) ||
+    seconds <= 0 ||
+    seconds >= 8640000
+  ) {
+    return null;
+  }
+
+  const totalMinutes = Math.ceil(seconds / 60);
+
+  if (totalMinutes < 60) {
+    return `${totalMinutes} min restantes`;
+  }
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  if (minutes === 0) {
+    return `${hours} h restantes`;
+  }
+
+  return `${hours} h ${minutes} min restantes`;
+}
+
+// --------------------------------------------------
 // STATUS
 // --------------------------------------------------
 
@@ -157,16 +190,25 @@ async function getTorrentStatus(stream, torrent, managed, files) {
     const file = getStreamFile(files, stream.fileIdx);
 
     if (await isFileAvailable(torrent, file)) {
-      return 'LISTO';
+      return {
+        status: 'LISTO',
+        eta: null,
+      };
     }
   }
 
   if (!managed) {
-    return 'PRE-DESCARGAR';
+    return {
+      status: 'PRE-DESCARGAR',
+      eta: null,
+    };
   }
 
   if (!torrent) {
-    return 'PENDIENTE';
+    return {
+      status: 'PENDIENTE',
+      eta: null,
+    };
   }
 
   const state = String(torrent.state || '').toLowerCase();
@@ -179,7 +221,10 @@ async function getTorrentStatus(stream, torrent, managed, files) {
   ];
 
   if (errorStates.includes(state)) {
-    return 'ERROR';
+    return {
+      status: 'ERROR',
+      eta: null,
+    };
   }
 
   const activeStates = [
@@ -188,23 +233,33 @@ async function getTorrentStatus(stream, torrent, managed, files) {
   ];
 
   if (activeStates.includes(state) && downloadSpeed > 0) {
-    return 'EN DESCARGA';
+    return {
+      status: 'EN DESCARGA',
+      eta: formatEta(torrent.eta),
+    };
   }
 
-  return 'PENDIENTE';
+  return {
+    status: 'PENDIENTE',
+    eta: null,
+  };
 }
 
 async function decorateStream(stream, torrent, managed, files) {
-  const status = await getTorrentStatus(
+  const { status, eta } = await getTorrentStatus(
     stream,
     torrent,
     managed,
     files
   );
 
+  const statusLabel = eta
+    ? `[${status} - ${eta}]`
+    : `[${status}]`;
+
   const decorated = {
     ...stream,
-    title: `[${status}] ${getStreamTitle(stream)}`,
+    title: `${statusLabel} ${getStreamTitle(stream)}`,
   };
 
   if (isValidHash(normalizeHash(stream.infoHash))) {
