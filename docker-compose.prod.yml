@@ -1,24 +1,24 @@
 
-
 services:
   qbittorrent:
     image: lscr.io/linuxserver/qbittorrent:latest
     container_name: qbittorrent
     environment:
-      PUID: ${PUID:-1000}
-      PGID: ${PGID:-1000}
+      PUID: 1000
+      PGID: 1000
       TZ: America/Argentina/Buenos_Aires
       WEBUI_PORT: 7001
-      TORRENTING_PORT: 7002
+      TORRENTING_PORT: 61205
     volumes:
-      - ./qbit-config:/config
+      - ${QBIT_CONFIG_PATH}:/config
       - ${INCOMPLETE_HOST_PATH}:/downloads/incomplete
       - ${COMPLETED_HOST_PATH}:/downloads/completed
     ports:
       - "7001:7001"
-      - "7002:7002/tcp"
-      - "7002:7002/udp"
+      - "61205:61205/tcp"
+      - "61205:61205/udp"
     restart: unless-stopped
+
 
   stremio-proxy:
     build:
@@ -30,10 +30,10 @@ services:
     volumes:
       - ${INCOMPLETE_HOST_PATH}:/downloads/incomplete
       - ${COMPLETED_HOST_PATH}:/downloads/completed
+      - ${APP_DATA_PATH}:/app/data
     ports:
       - "7000:7000"
     env_file:
       - .env.prod
     restart: unless-stopped
-
 
