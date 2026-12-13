@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const config = require('./config');
 const qbit = require('./qbit');
+const cleanup = require('./cleanup');
 
 const torrentsRoutes = require('./routes/torrents.routes');
 const stremioRoutes = require('./routes/stremio.routes');
@@ -38,4 +39,6 @@ app.get('/qbittorrent', async (req, res) => {
 
 app.listen(config.port, '0.0.0.0', () => {
   console.log(`[Stremio Preloader] Listening on port ${config.port}`);
+
+  cleanup.start();
 });

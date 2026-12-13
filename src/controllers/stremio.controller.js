@@ -1,5 +1,4 @@
 
-
 const axios = require('axios');
 const fs = require('fs');
 const fsPromises = require('fs/promises');
@@ -8,6 +7,7 @@ const path = require('path');
 const config = require('../config');
 const qbit = require('../qbit');
 const downloadRegistry = require('../download-registry');
+const playbackRegistry = require('../playback-registry');
 
 // Evita operaciones de descarga simultáneas para el mismo torrent.
 const downloadLocks = new Map();
@@ -580,6 +580,8 @@ async function streams(req, res) {
 // --------------------------------------------------
 
 async function play(req, res) {
+  let releasePlayback = null;
+
   try {
     const encoded = req.query.data;
 
@@ -604,6 +606,15 @@ async function play(req, res) {
     }
 
     console.log(`[Stremio] Play request: ${hash}`);
+
+    // Protege el torrent durante toda la solicitud HTTP.
+    releasePlayback = playbackRegistry.begin(hash);
+
+    res.once('finish', releasePlayback);
+    res.once('close', releasePlayback);
+
+    // Actualiza el último acceso si el torrent está administrado.
+    await downloadRegistry.markAccess(hash);
 
     const torrent = await qbit.getTorrentByHash(hash);
 
@@ -634,6 +645,12 @@ async function play(req, res) {
     return res.status(500).type('text/plain').send(
       `Unable to process playback request: ${error.message}`
     );
+  } finally {
+    // Si la respuesta terminó antes de registrar los listeners,
+    // liberamos igualmente la protección.
+    if (releasePlayback && !res.headersSent && !res.writableEnded) {
+      releasePlayback();
+    }
   }
 }
 
