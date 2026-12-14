@@ -10,7 +10,6 @@ const downloadRegistry = require('../download-registry');
 const playbackRegistry = require('../playback-registry');
 const sortStreams = require('../services/stream-sorter');
 
-// Evita operaciones de descarga simultáneas para el mismo torrent.
 const downloadLocks = new Map();
 
 // --------------------------------------------------
@@ -38,7 +37,9 @@ function getStreamTitle(stream) {
 }
 
 function normalizeHash(hash) {
-  return typeof hash === 'string' ? hash.toLowerCase() : '';
+  return typeof hash === 'string'
+    ? hash.trim().toLowerCase()
+    : '';
 }
 
 function isValidHash(hash) {
@@ -78,7 +79,11 @@ function getFilePath(torrent, file) {
 }
 
 async function isFileAvailable(torrent, file) {
-  if (!torrent || !file || Number(file.progress) < 1) {
+  if (
+    !torrent ||
+    !file ||
+    Number(file.progress) < 1
+  ) {
     return false;
   }
 
@@ -91,7 +96,10 @@ async function isFileAvailable(torrent, file) {
   try {
     const stats = await fsPromises.stat(filePath);
 
-    return stats.isFile() && stats.size === Number(file.size);
+    return (
+      stats.isFile() &&
+      stats.size === Number(file.size)
+    );
   } catch {
     return false;
   }
@@ -110,7 +118,9 @@ function createPlayUrl(stream) {
     infoHash: normalizeHash(stream.infoHash),
     fileIdx: stream.fileIdx ?? null,
     filename: stream.behaviorHints?.filename || null,
-    sources: Array.isArray(stream.sources) ? stream.sources : [],
+    sources: Array.isArray(stream.sources)
+      ? stream.sources
+      : [],
   };
 
   const encoded = Buffer
@@ -150,6 +160,62 @@ function buildMagnet(stream) {
   return magnet.toString();
 }
 
+function isTorrentComplete(torrent) {
+  const progress = Number(torrent?.progress);
+  const amountLeft = Number(torrent?.amount_left);
+
+  return (
+    Number.isFinite(progress) &&
+    progress >= 1 &&
+    Number.isFinite(amountLeft) &&
+    amountLeft === 0
+  );
+}
+
+function isTorrentError(torrent) {
+  const state = String(torrent?.state || '').toLowerCase();
+
+  return [
+    'error',
+    'missingfiles',
+    'unknown',
+  ].includes(state);
+}
+
+function isTorrentDownloading(torrent) {
+  const state = String(torrent?.state || '').toLowerCase();
+
+  return [
+    'downloading',
+    'forceddl',
+    'stalleddl',
+    'queueddl',
+    'metadl',
+    'forcedmetadl',
+    'checkingdl',
+    'allocating',
+    'moving',
+    'pauseddl',
+    'stoppeddl',
+  ].includes(state);
+}
+
+async function persistStatus(hash, status, message = null) {
+  try {
+    await downloadRegistry.updateStatus(
+      hash,
+      status,
+      message
+    );
+  } catch (error) {
+    // Un fallo del registro no modifica el estado del torrent.
+    console.error(
+      `[Stremio] Could not persist status for ${hash}:`,
+      error.message
+    );
+  }
+}
+
 // --------------------------------------------------
 // ETA
 // --------------------------------------------------
@@ -157,7 +223,6 @@ function buildMagnet(stream) {
 function formatEta(eta) {
   const seconds = Number(eta);
 
-  // qBittorrent utiliza 8640000 para indicar ETA desconocido.
   if (
     !Number.isFinite(seconds) ||
     seconds <= 0 ||
@@ -186,68 +251,158 @@ function formatEta(eta) {
 // STATUS
 // --------------------------------------------------
 
-async function getTorrentStatus(stream, torrent, managed, files) {
-  // Un archivo completo y disponible siempre tiene prioridad.
-  if (torrent) {
-    const file = getStreamFile(files, stream.fileIdx);
+function getStoredStatus(entry) {
+  switch (entry?.status) {
+    case 'pending':
+      return 'PENDIENTE';
 
-    if (await isFileAvailable(torrent, file)) {
-      return {
-        status: 'LISTO',
-        eta: null,
-      };
-    }
+    case 'downloading':
+      return 'EN DESCARGA';
+
+    case 'ready':
+      return 'LISTO';
+
+    case 'error':
+      return 'ERROR';
+
+    default:
+      return 'PRE-DESCARGAR';
   }
+}
 
-  // Si qBittorrent no tiene el torrent, consultamos el registro.
-  if (!torrent) {
+async function getTorrentStatus(
+  hash,
+  torrent,
+  entry,
+  qbitAvailable
+) {
+  // Si la API no respondió, conservamos el último estado conocido.
+  // Una consulta fallida nunca genera PENDIENTE ni ERROR.
+  if (!qbitAvailable) {
     return {
-      status: managed ? 'PENDIENTE' : 'PRE-DESCARGAR',
+      status: getStoredStatus(entry),
       eta: null,
     };
   }
 
-  // Si qBittorrent lo tiene, su estado real tiene prioridad
-  // sobre el registro interno.
-  const state = String(torrent.state || '').toLowerCase();
+  // qBittorrent respondió correctamente, pero el torrent no existe.
+  if (!torrent) {
+    if (
+      entry?.status === 'downloading' ||
+      entry?.status === 'ready'
+    ) {
+      await persistStatus(
+        hash,
+        'error',
+        'Torrent is no longer present in qBittorrent'
+      );
 
-  const errorStates = [
-    'error',
-    'missingfiles',
-    'unknown',
-  ];
+      return {
+        status: 'ERROR',
+        eta: null,
+      };
+    }
 
-  if (errorStates.includes(state)) {
+    if (entry?.status === 'error') {
+      return {
+        status: 'ERROR',
+        eta: null,
+      };
+    }
+
+    return {
+      status: entry ? 'PENDIENTE' : 'PRE-DESCARGAR',
+      eta: null,
+    };
+  }
+
+  if (isTorrentError(torrent)) {
+    await persistStatus(
+      hash,
+      'error',
+      `qBittorrent reported state: ${torrent.state}`
+    );
+
     return {
       status: 'ERROR',
       eta: null,
     };
   }
 
-  const activeStates = [
-    'downloading',
-    'forceddl',
-  ];
+  // La información de qBittorrent es la autoridad para determinar
+  // si la descarga terminó. No se consulta ninguna carpeta aquí.
+  if (isTorrentComplete(torrent)) {
+    try {
+      await downloadRegistry.markCompleted(hash);
+    } catch (error) {
+      console.error(
+        `[Stremio] Could not persist completion for ${hash}:`,
+        error.message
+      );
+    }
 
-  if (activeStates.includes(state)) {
     return {
-      status: 'EN DESCARGA',
-      eta: formatEta(torrent.eta),
+      status: 'LISTO',
+      eta: null,
     };
   }
 
+  if (isTorrentDownloading(torrent)) {
+    // Una descarga marcada como lista no puede retroceder.
+    if (entry?.status === 'ready') {
+      await persistStatus(
+        hash,
+        'error',
+        'qBittorrent returned an inconsistent state after completion'
+      );
+
+      return {
+        status: 'ERROR',
+        eta: null,
+      };
+    }
+
+    if (entry?.status !== 'error') {
+      await persistStatus(hash, 'downloading');
+    }
+
+    return {
+      status: entry?.status === 'error'
+        ? 'ERROR'
+        : 'EN DESCARGA',
+      eta: entry?.status === 'error'
+        ? null
+        : formatEta(torrent.eta),
+    };
+  }
+
+  // Un estado desconocido o contradictorio de qBittorrent
+  // se considera una inconsistencia externa.
+  await persistStatus(
+    hash,
+    'error',
+    `Unrecognized or inconsistent qBittorrent state: ${torrent.state}`
+  );
+
   return {
-    status: 'PENDIENTE',
+    status: 'ERROR',
     eta: null,
   };
 }
 
-async function decorateStream(stream, torrent, managed, files) {
+async function decorateStream(
+  stream,
+  torrent,
+  entry,
+  qbitAvailable
+) {
+  const hash = normalizeHash(stream.infoHash);
+
   const { status, eta } = await getTorrentStatus(
-    stream,
+    hash,
     torrent,
-    managed,
-    files
+    entry,
+    qbitAvailable
   );
 
   const statusLabel = eta
@@ -259,7 +414,7 @@ async function decorateStream(stream, torrent, managed, files) {
     title: `${statusLabel} ${getStreamTitle(stream)}`,
   };
 
-  if (isValidHash(normalizeHash(stream.infoHash))) {
+  if (isValidHash(hash)) {
     decorated.url = createPlayUrl(stream);
   }
 
@@ -277,7 +432,6 @@ async function performDownload(stream, hash) {
   });
 
   try {
-    // Busca por infohash_v1/infohash_v2 o TorrentID.
     const torrent = await qbit.getTorrentByHash(hash);
 
     if (!torrent) {
@@ -285,33 +439,67 @@ async function performDownload(stream, hash) {
 
       console.log(`[Stremio] Adding torrent ${hash}`);
 
-      await qbit.addMagnet(magnet);
-    } else {
-      const state = String(torrent.state || '').toLowerCase();
+      const result = await qbit.addMagnet(magnet);
 
-      const pausedStates = [
-        'pauseddl',
-        'stoppeddl',
-      ];
-
-      if (pausedStates.includes(state)) {
-        console.log(
-          `[Stremio] Resuming torrent ${hash} (qBittorrent ID: ${torrent.hash})`
-        );
-
-        await qbit.resumeTorrent(torrent.hash);
-      } else {
-        console.log(
-          `[Stremio] Torrent already exists: ${hash} (qBittorrent ID: ${torrent.hash})`
+      if (
+        typeof result === 'string' &&
+        result.trim().toLowerCase() === 'fails.'
+      ) {
+        throw new Error(
+          'qBittorrent rejected the torrent'
         );
       }
+
+      await downloadRegistry.markStarted(hash);
+
+      return true;
+    }
+
+    if (isTorrentError(torrent)) {
+      await persistStatus(
+        hash,
+        'error',
+        `qBittorrent reported state: ${torrent.state}`
+      );
+
+      return false;
+    }
+
+    const state = String(torrent.state || '').toLowerCase();
+
+    const pausedStates = [
+      'pauseddl',
+      'stoppeddl',
+    ];
+
+    if (pausedStates.includes(state)) {
+      console.log(
+        `[Stremio] Resuming torrent ${hash} (qBittorrent ID: ${torrent.hash})`
+      );
+
+      await qbit.resumeTorrent(torrent.hash);
+    }
+
+    if (isTorrentComplete(torrent)) {
+      await downloadRegistry.markCompleted(hash);
+    } else if (isTorrentDownloading(torrent)) {
+      await downloadRegistry.markStarted(hash);
+    } else {
+      await persistStatus(
+        hash,
+        'error',
+        `Unrecognized qBittorrent state: ${torrent.state}`
+      );
+
+      return false;
     }
 
     return true;
   } catch (error) {
-    await downloadRegistry.updateStatus(
-      hash,
-      'error',
+    // No marcamos ERROR por excepciones internas o fallos
+    // transitorios de comunicación. Se conserva el último estado.
+    console.error(
+      `[Stremio] Download operation failed for ${hash}:`,
       error.message
     );
 
@@ -329,7 +517,9 @@ async function startDownload(stream) {
   const existingOperation = downloadLocks.get(hash);
 
   if (existingOperation) {
-    console.log(`[Stremio] Reusing download operation: ${hash}`);
+    console.log(
+      `[Stremio] Reusing download operation: ${hash}`
+    );
 
     return existingOperation;
   }
@@ -372,13 +562,23 @@ async function serveLocalFile(req, res, filePath, file) {
   try {
     stats = await fsPromises.stat(filePath);
   } catch (error) {
-    console.error('[Stremio] File access failed:', error.message);
+    console.error(
+      '[Stremio] File access failed:',
+      error.message
+    );
 
-    return res.status(404).send('Local video file is unavailable');
+    return res.status(404).send(
+      'Local video file is unavailable'
+    );
   }
 
-  if (!stats.isFile() || stats.size !== Number(file.size)) {
-    return res.status(404).send('Local video file is unavailable');
+  if (
+    !stats.isFile() ||
+    stats.size !== Number(file.size)
+  ) {
+    return res.status(404).send(
+      'Local video file is unavailable'
+    );
   }
 
   const fileSize = stats.size;
@@ -396,7 +596,10 @@ async function serveLocalFile(req, res, filePath, file) {
     const readStream = fs.createReadStream(filePath);
 
     readStream.on('error', error => {
-      console.error('[Stremio] Local file read failed:', error.message);
+      console.error(
+        '[Stremio] Local file read failed:',
+        error.message
+      );
 
       if (!res.headersSent) {
         res.status(500).end();
@@ -421,7 +624,10 @@ async function serveLocalFile(req, res, filePath, file) {
   if (match[1] === '') {
     const suffixLength = Number(match[2]);
 
-    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) {
+    if (
+      !Number.isSafeInteger(suffixLength) ||
+      suffixLength <= 0
+    ) {
       res.setHeader('Content-Range', `bytes */${fileSize}`);
       return res.status(416).end();
     }
@@ -463,7 +669,10 @@ async function serveLocalFile(req, res, filePath, file) {
   });
 
   readStream.on('error', error => {
-    console.error('[Stremio] Local file read failed:', error.message);
+    console.error(
+      '[Stremio] Local file read failed:',
+      error.message
+    );
 
     if (!res.headersSent) {
       res.status(500).end();
@@ -500,54 +709,72 @@ async function streams(req, res) {
     const torrentioEndpoint =
       `${config.torrentioUrl}/stream/${type}/${encodeURIComponent(id)}.json`;
 
-    console.log(`[Stremio] Requesting Torrentio: ${type}/${id}`);
+    console.log(
+      `[Stremio] Requesting Torrentio: ${type}/${id}`
+    );
 
     const response = await axios.get(torrentioEndpoint, {
       timeout: 30000,
     });
 
-    const torrentioStreams = response.data?.streams || [];
+    const torrentioStreams = Array.isArray(response.data?.streams)
+      ? response.data.streams
+      : [];
 
-    const torrents = await qbit.getTorrents();
+    let torrents = [];
+    let qbitAvailable = true;
 
-    const registry = await downloadRegistry.readRegistry();
+    try {
+      torrents = await qbit.getTorrents();
 
-    const filesCache = new Map();
+      if (!Array.isArray(torrents)) {
+        throw new Error('Invalid torrent list response');
+      }
+    } catch (error) {
+      qbitAvailable = false;
+
+      console.error(
+        '[Stremio] qBittorrent status query failed; preserving stored states:',
+        error.message
+      );
+    }
+
+    let registry = {};
+
+    try {
+      registry = await downloadRegistry.readRegistry();
+    } catch (error) {
+      console.error(
+        '[Stremio] Registry read failed; continuing without registry updates:',
+        error.message
+      );
+    }
 
     const processedStreams = await Promise.all(
       torrentioStreams.map(async stream => {
         const hash = normalizeHash(stream.infoHash);
 
         if (!isValidHash(hash)) {
-          return decorateStream(stream, null, false, null);
+          return decorateStream(
+            stream,
+            null,
+            null,
+            qbitAvailable
+          );
         }
 
-        const torrent = qbit.findTorrentByHash(torrents, hash);
-        const managed = Boolean(registry[hash]);
+        const torrent = qbitAvailable
+          ? qbit.findTorrentByHash(torrents, hash)
+          : null;
 
-        let files = null;
+        const entry = registry[hash] || null;
 
-        if (torrent) {
-          const torrentId = normalizeHash(torrent.hash);
-
-          try {
-            if (!filesCache.has(torrentId)) {
-              filesCache.set(
-                torrentId,
-                qbit.getTorrentFiles(torrentId)
-              );
-            }
-
-            files = await filesCache.get(torrentId);
-          } catch (error) {
-            console.error(
-              `[Stremio] Could not retrieve files for ${hash}:`,
-              error.message
-            );
-          }
-        }
-
-        return decorateStream(stream, torrent, managed, files);
+        return decorateStream(
+          stream,
+          torrent,
+          entry,
+          qbitAvailable
+        );
       })
     );
 
@@ -561,7 +788,10 @@ async function streams(req, res) {
       streams: sortedStreams,
     });
   } catch (error) {
-    console.error('[Stremio] Stream request failed:', error.message);
+    console.error(
+      '[Stremio] Stream request failed:',
+      error.message
+    );
 
     res.status(502).json({
       streams: [],
@@ -608,43 +838,98 @@ async function play(req, res) {
     res.once('finish', releasePlayback);
     res.once('close', releasePlayback);
 
-    await downloadRegistry.markAccess(hash);
+    try {
+      await downloadRegistry.markAccess(hash);
+    } catch (error) {
+      console.error(
+        `[Stremio] Could not update playback activity for ${hash}:`,
+        error.message
+      );
+    }
 
     const torrent = await qbit.getTorrentByHash(hash);
 
     if (torrent) {
-      const torrentId = normalizeHash(torrent.hash);
-
-      const files = await qbit.getTorrentFiles(torrentId);
-      const file = getStreamFile(files, stream.fileIdx);
-
-      if (await isFileAvailable(torrent, file)) {
-        const filePath = getFilePath(torrent, file);
-
-        console.log(
-          `[Stremio] Serving local file: ${file.name} (qBittorrent ID: ${torrentId})`
+      if (isTorrentError(torrent)) {
+        await persistStatus(
+          hash,
+          'error',
+          `qBittorrent reported state: ${torrent.state}`
         );
 
-        return serveLocalFile(req, res, filePath, file);
+        return res.status(409).send(
+          'qBittorrent reported a torrent error'
+        );
+      }
+
+      const torrentId = normalizeHash(torrent.hash);
+
+      if (isTorrentComplete(torrent)) {
+        const files = await qbit.getTorrentFiles(torrentId);
+        const file = getStreamFile(files, stream.fileIdx);
+
+        if (!file) {
+          // No se marca ERROR por no poder interpretar la selección.
+          return res.status(404).send(
+            'The selected torrent file could not be identified'
+          );
+        }
+
+        const filePath = getFilePath(torrent, file);
+
+        if (await isFileAvailable(torrent, file)) {
+          console.log(
+            `[Stremio] Serving local file: ${file.name} (qBittorrent ID: ${torrentId})`
+          );
+
+          return serveLocalFile(
+            req,
+            res,
+            filePath,
+            file
+          );
+        }
+
+        await persistStatus(
+          hash,
+          'error',
+          'qBittorrent reports completion but the local file is unavailable'
+        );
+
+        return res.status(503).send(
+          'The completed torrent file is unavailable on disk'
+        );
       }
     }
 
     await startDownload(stream);
 
-    console.log(`[Stremio] Download started or already active: ${hash}`);
+    console.log(
+      `[Stremio] Download started or already active: ${hash}`
+    );
 
     return res
       .status(202)
       .type('text/plain')
-      .send('Download started. The video will be available when the download is complete.');
+      .send(
+        'Download started. The video will be available when the download is complete.'
+      );
   } catch (error) {
-    console.error('[Stremio] Play request failed:', error.message);
+    // Una excepción de API o de código no cambia el estado persistido.
+    console.error(
+      '[Stremio] Play request failed:',
+      error.message
+    );
 
-    return res.status(500).type('text/plain').send(
-      `Unable to process playback request: ${error.message}`
+    return res.status(503).type('text/plain').send(
+      'Unable to process the playback request. The current download status has been preserved.'
     );
   } finally {
-    if (releasePlayback && !res.headersSent && !res.writableEnded) {
+    if (
+      releasePlayback &&
+      !res.headersSent &&
+      !res.writableEnded
+    ) {
       releasePlayback();
     }
   }

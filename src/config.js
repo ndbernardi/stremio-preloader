@@ -1,4 +1,3 @@
-
 require('dotenv').config();
 
 const path = require('path');
@@ -11,7 +10,7 @@ if (!hostIp) {
   );
 }
 
-const downloadDir = process.env.DOWNLOAD_DIR || '/downloads';
+const downloadDir = process.env.DOWNLOAD_DIR || '/downloads/torrents';
 const dataDir = process.env.DATA_DIR || '/app/data';
 
 module.exports = {
@@ -32,8 +31,7 @@ module.exports = {
 
   paths: {
     base: downloadDir,
-    incomplete: path.join(downloadDir, 'incomplete'),
-    completed: path.join(downloadDir, 'completed'),
+    torrents: downloadDir,
     data: dataDir,
   },
 

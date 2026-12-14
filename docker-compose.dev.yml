@@ -1,3 +1,4 @@
+
 services:
   qbittorrent:
     image: lscr.io/linuxserver/qbittorrent:latest
@@ -9,15 +10,13 @@ services:
       WEBUI_PORT: 7001
       TORRENTING_PORT: 61205
     volumes:
-      - ./qbit-config:/config
-      - ${INCOMPLETE_HOST_PATH}:/downloads/incomplete
-      - ${COMPLETED_HOST_PATH}:/downloads/completed
+      - ${QBIT_CONFIG_PATH}:/config
+      - ${TORRENTS_HOST_PATH}:/downloads/torrents
     ports:
       - "7001:7001"
       - "61205:61205/tcp"
       - "61205:61205/udp"
     restart: unless-stopped
-
 
   stremio-proxy:
     build:
@@ -27,15 +26,11 @@ services:
     depends_on:
       - qbittorrent
     volumes:
-      - ${INCOMPLETE_HOST_PATH}:/downloads/incomplete
-      - ${COMPLETED_HOST_PATH}:/downloads/completed
-      - stremio-preloader-data:/app/data
+      - ${TORRENTS_HOST_PATH}:/downloads/torrents
+      - ${APP_DATA_PATH}:/app/data
     ports:
       - "7000:7000"
     env_file:
       - .env.dev
     restart: unless-stopped
-
-volumes:
-  stremio-preloader-data:
 

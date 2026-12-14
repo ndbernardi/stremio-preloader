@@ -9,13 +9,25 @@ const registryPath = path.join(
 );
 
 let writeQueue = Promise.resolve();
+let registryCache = {};
+
+const STATUS_RANK = {
+  pending: 0,
+  downloading: 1,
+  ready: 2,
+  error: 3,
+};
 
 async function ensureRegistry() {
   await fs.mkdir(config.paths.data, { recursive: true });
 
   try {
     await fs.access(registryPath);
-  } catch {
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      throw error;
+    }
+
     await fs.writeFile(registryPath, '{}', 'utf8');
   }
 }
@@ -23,16 +35,31 @@ async function ensureRegistry() {
 async function readRegistry() {
   await ensureRegistry();
 
-  const content = await fs.readFile(registryPath, 'utf8');
-
   try {
+    const content = await fs.readFile(registryPath, 'utf8');
     const registry = JSON.parse(content);
 
-    return registry && typeof registry === 'object'
-      ? registry
-      : {};
-  } catch {
-    throw new Error('The managed torrents registry contains invalid JSON');
+    if (
+      !registry ||
+      typeof registry !== 'object' ||
+      Array.isArray(registry)
+    ) {
+      throw new Error('Invalid registry structure');
+    }
+
+    registryCache = registry;
+
+    return registry;
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      console.error(
+        '[DownloadRegistry] Invalid JSON. Keeping last known in-memory registry.'
+      );
+
+      return registryCache;
+    }
+
+    throw error;
   }
 }
 
@@ -46,6 +73,8 @@ async function saveRegistry(registry) {
   );
 
   await fs.rename(temporaryPath, registryPath);
+
+  registryCache = registry;
 }
 
 function queueWrite(operation) {
@@ -56,32 +85,79 @@ function queueWrite(operation) {
   return result;
 }
 
+function normalizeHash(hash) {
+  return typeof hash === 'string'
+    ? hash.trim().toLowerCase()
+    : '';
+}
+
+function canTransition(currentStatus, nextStatus) {
+  if (!currentStatus) {
+    return true;
+  }
+
+  const currentRank = STATUS_RANK[currentStatus];
+  const nextRank = STATUS_RANK[nextStatus];
+
+  if (
+    currentRank === undefined ||
+    nextRank === undefined
+  ) {
+    return false;
+  }
+
+  // Nunca permitimos retroceder.
+  if (nextRank < currentRank) {
+    return false;
+  }
+
+  // ERROR es terminal.
+  if (currentStatus === 'error') {
+    return false;
+  }
+
+  return true;
+}
+
 async function get(hash) {
-  if (!hash) return null;
+  const normalizedHash = normalizeHash(hash);
+
+  if (!normalizedHash) {
+    return null;
+  }
 
   const registry = await readRegistry();
 
-  return registry[hash.toLowerCase()] || null;
+  return registry[normalizedHash] || null;
 }
 
 async function markAttempt(hash, details = {}) {
-  if (!hash) {
+  const normalizedHash = normalizeHash(hash);
+
+  if (!normalizedHash) {
     throw new Error('Torrent hash is required');
   }
 
-  const normalizedHash = hash.toLowerCase();
-
   return queueWrite(async () => {
     const registry = await readRegistry();
+    const existing = registry[normalizedHash];
     const now = new Date().toISOString();
 
-    registry[normalizedHash] = {
-      ...registry[normalizedHash],
-      status: details.status || 'pending',
-      lastAttemptAt: now,
-      lastAccessAt: now,
-      lastMessage: details.message || null,
-    };
+    if (existing) {
+      registry[normalizedHash] = {
+        ...existing,
+        lastAttemptAt: now,
+        lastAccessAt: now,
+      };
+    } else {
+      registry[normalizedHash] = {
+        status: 'pending',
+        lastAttemptAt: now,
+        lastAccessAt: now,
+        lastMessage: details.message || null,
+        updatedAt: now,
+      };
+    }
 
     await saveRegistry(registry);
 
@@ -90,11 +166,11 @@ async function markAttempt(hash, details = {}) {
 }
 
 async function updateStatus(hash, status, message = null) {
-  if (!hash) {
+  const normalizedHash = normalizeHash(hash);
+
+  if (!normalizedHash) {
     throw new Error('Torrent hash is required');
   }
-
-  const normalizedHash = hash.toLowerCase();
 
   return queueWrite(async () => {
     const registry = await readRegistry();
@@ -104,12 +180,22 @@ async function updateStatus(hash, status, message = null) {
       return null;
     }
 
+    if (!canTransition(existing.status, status)) {
+      return existing;
+    }
+
+    const now = new Date().toISOString();
+
     registry[normalizedHash] = {
       ...existing,
       status,
       lastMessage: message,
-      updatedAt: new Date().toISOString(),
+      updatedAt: now,
     };
+
+    if (status === 'ready' && !existing.completedAt) {
+      registry[normalizedHash].completedAt = now;
+    }
 
     await saveRegistry(registry);
 
@@ -117,26 +203,35 @@ async function updateStatus(hash, status, message = null) {
   });
 }
 
+async function markStarted(hash) {
+  return updateStatus(
+    hash,
+    'downloading',
+    'Download accepted by qBittorrent'
+  );
+}
+
 async function markAccess(hash) {
-  if (!hash) {
+  const normalizedHash = normalizeHash(hash);
+
+  if (!normalizedHash) {
     throw new Error('Torrent hash is required');
   }
-
-  const normalizedHash = hash.toLowerCase();
 
   return queueWrite(async () => {
     const registry = await readRegistry();
     const existing = registry[normalizedHash];
 
-    // No registramos torrents que no administra nuestro addon.
     if (!existing) {
       return null;
     }
 
+    const now = new Date().toISOString();
+
     registry[normalizedHash] = {
       ...existing,
-      lastAccessAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      lastAccessAt: now,
+      updatedAt: now,
     };
 
     await saveRegistry(registry);
@@ -146,11 +241,11 @@ async function markAccess(hash) {
 }
 
 async function markCompleted(hash) {
-  if (!hash) {
+  const normalizedHash = normalizeHash(hash);
+
+  if (!normalizedHash) {
     throw new Error('Torrent hash is required');
   }
-
-  const normalizedHash = hash.toLowerCase();
 
   return queueWrite(async () => {
     const registry = await readRegistry();
@@ -160,15 +255,18 @@ async function markCompleted(hash) {
       return null;
     }
 
-    // No reiniciamos el contador en cada revisión.
-    if (existing.completedAt) {
+    if (existing.status === 'error') {
       return existing;
     }
 
+    const now = new Date().toISOString();
+
     registry[normalizedHash] = {
       ...existing,
-      completedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      status: 'ready',
+      completedAt: existing.completedAt || now,
+      updatedAt: now,
+      lastMessage: 'Download completed',
     };
 
     await saveRegistry(registry);
@@ -178,11 +276,11 @@ async function markCompleted(hash) {
 }
 
 async function remove(hash) {
-  if (!hash) {
+  const normalizedHash = normalizeHash(hash);
+
+  if (!normalizedHash) {
     throw new Error('Torrent hash is required');
   }
-
-  const normalizedHash = hash.toLowerCase();
 
   return queueWrite(async () => {
     const registry = await readRegistry();
@@ -203,8 +301,10 @@ module.exports = {
   get,
   readRegistry,
   markAttempt,
+  markStarted,
   updateStatus,
   markAccess,
   markCompleted,
   remove,
 };
+

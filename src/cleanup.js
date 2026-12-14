@@ -23,6 +23,18 @@ function getLastActivity(entry) {
     : null;
 }
 
+function isTorrentComplete(torrent) {
+  const progress = Number(torrent.progress);
+  const amountLeft = Number(torrent.amount_left);
+
+  return (
+    Number.isFinite(progress) &&
+    progress >= 1 &&
+    Number.isFinite(amountLeft) &&
+    amountLeft === 0
+  );
+}
+
 async function runCleanup() {
   if (cleanupRunning) {
     return;
@@ -35,46 +47,34 @@ async function runCleanup() {
     const torrents = await qbit.getTorrents();
 
     const now = Date.now();
-    const expirationMs = config.cache.cleanupHours * 60 * 60 * 1000;
+    const expirationMs =
+      config.cache.cleanupHours * 60 * 60 * 1000;
 
     for (const [hash, entry] of Object.entries(registry)) {
       try {
-        const normalizedHash = hash.toLowerCase();
-
-        // La clave del registro es el infoHash v1.
-        // Buscamos el torrent por infohash_v1, infohash_v2
-        // o por su TorrentID si todavía coincide con el v1.
         const torrent = qbit.findTorrentByHash(
           torrents,
-          normalizedHash
+          hash
         );
 
-        // Solo administramos torrents registrados por nuestro addon.
         if (!torrent) {
           continue;
         }
 
-        // Nunca eliminamos descargas incompletas.
-        const progress = Number(torrent.progress);
-
-        if (!Number.isFinite(progress) || progress < 1) {
+        if (!isTorrentComplete(torrent)) {
           continue;
         }
 
         const state = String(torrent.state || '').toLowerCase();
 
-        const errorStates = [
+        if ([
           'error',
           'missingfiles',
           'unknown',
-        ];
-
-        if (errorStates.includes(state)) {
+        ].includes(state)) {
           continue;
         }
 
-        // La primera vez que detectamos una descarga completa,
-        // establecemos su fecha de finalización.
         let currentEntry = entry;
 
         if (!currentEntry.completedAt) {
@@ -91,13 +91,10 @@ async function runCleanup() {
           continue;
         }
 
-        const elapsed = now - lastActivity;
-
-        if (elapsed < expirationMs) {
+        if (now - lastActivity < expirationMs) {
           continue;
         }
 
-        // Nunca eliminamos archivos que están siendo reproducidos.
         if (playbackRegistry.isActive(hash)) {
           console.log(
             `[Cleanup] Playback active, skipping: ${hash}`
@@ -106,7 +103,6 @@ async function runCleanup() {
           continue;
         }
 
-        // Releemos el registro justo antes de eliminar.
         const latestEntry = await downloadRegistry.get(hash);
 
         if (!latestEntry) {
@@ -126,18 +122,13 @@ async function runCleanup() {
           continue;
         }
 
-        // Las operaciones de qBittorrent utilizan su TorrentID,
-        // que puede ser distinto del infoHash v1 del registro.
         const torrentId = String(torrent.hash).toLowerCase();
 
         console.log(
           `[Cleanup] Removing expired torrent: ${hash} (qBittorrent ID: ${torrentId})`
         );
 
-        // true indica que qBittorrent también debe borrar los archivos.
         await qbit.deleteTorrent(torrentId, true);
-
-        // El registro se elimina usando su identidad estable v1.
         await downloadRegistry.remove(hash);
 
         console.log(
@@ -151,7 +142,10 @@ async function runCleanup() {
       }
     }
   } catch (error) {
-    console.error('[Cleanup] Cleanup cycle failed:', error.message);
+    console.error(
+      '[Cleanup] Cleanup cycle failed:',
+      error.message
+    );
   } finally {
     cleanupRunning = false;
   }
@@ -166,12 +160,12 @@ function start() {
     `[Cleanup] Started. Expiration: ${config.cache.cleanupHours} hours.`
   );
 
-  // Primera revisión al iniciar la API.
   runCleanup();
 
-  cleanupTimer = setInterval(() => {
-    runCleanup();
-  }, CLEANUP_INTERVAL_MS);
+  cleanupTimer = setInterval(
+    runCleanup,
+    CLEANUP_INTERVAL_MS
+  );
 
   if (typeof cleanupTimer.unref === 'function') {
     cleanupTimer.unref();

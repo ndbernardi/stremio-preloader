@@ -12,8 +12,7 @@ services:
       TORRENTING_PORT: 61205
     volumes:
       - ${QBIT_CONFIG_PATH}:/config
-      - ${INCOMPLETE_HOST_PATH}:/downloads/incomplete
-      - ${COMPLETED_HOST_PATH}:/downloads/completed
+      - ${TORRENTS_HOST_PATH}:/downloads/torrents
     ports:
       - "7001:7001"
       - "61205:61205/tcp"
@@ -31,8 +30,7 @@ services:
       - 1.1.1.1
       - 8.8.8.8
     volumes:
-      - ${INCOMPLETE_HOST_PATH}:/downloads/incomplete
-      - ${COMPLETED_HOST_PATH}:/downloads/completed
+      - ${TORRENTS_HOST_PATH}:/downloads/torrents
       - ${APP_DATA_PATH}:/app/data
     ports:
       - "7000:7000"
