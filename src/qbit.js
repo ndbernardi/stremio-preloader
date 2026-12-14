@@ -1,3 +1,4 @@
+
 const axios = require('axios');
 const config = require('./config');
 
@@ -135,6 +136,41 @@ async function getApplicationPreferences() {
 }
 
 // --------------------------------------------------
+// TORRENT IDENTIFICATION
+// --------------------------------------------------
+
+function normalizeHash(hash) {
+  return typeof hash === 'string'
+    ? hash.trim().toLowerCase()
+    : '';
+}
+
+/**
+ * Busca un torrent por cualquiera de sus identificadores:
+ * - infohash_v1: identidad estable recibida de Torrentio.
+ * - infohash_v2: hash v2 completo.
+ * - hash: TorrentID operativo de qBittorrent.
+ *
+ * Importante: el hash devuelto por qBittorrent puede cambiar
+ * de v1 a v2 truncado cuando se descargan los metadatos.
+ */
+function findTorrentByHash(torrents, hash) {
+  const normalizedHash = normalizeHash(hash);
+
+  if (!normalizedHash || !Array.isArray(torrents)) {
+    return null;
+  }
+
+  return torrents.find(torrent => {
+    return (
+      normalizeHash(torrent.infohash_v1) === normalizedHash ||
+      normalizeHash(torrent.infohash_v2) === normalizedHash ||
+      normalizeHash(torrent.hash) === normalizedHash
+    );
+  }) || null;
+}
+
+// --------------------------------------------------
 // TORRENTS
 // --------------------------------------------------
 
@@ -144,14 +180,21 @@ async function getTorrents(filters = {}) {
   });
 }
 
-async function getTorrentByHash(hash) {
+/**
+ * No utiliza el filtro hashes de la API porque este compara
+ * contra el TorrentID operativo, no necesariamente contra
+ * infohash_v1.
+ *
+ * Si se proporciona una lista previamente obtenida, la reutiliza.
+ */
+async function getTorrentByHash(hash, torrents = null) {
   if (!hash) {
     throw new Error('Torrent hash is required');
   }
 
-  const torrents = await getTorrents({ hashes: hash });
+  const torrentList = torrents || await getTorrents();
 
-  return torrents.length > 0 ? torrents[0] : null;
+  return findTorrentByHash(torrentList, hash);
 }
 
 async function getTorrentFiles(hash) {
@@ -274,6 +317,7 @@ module.exports = {
 
   getTorrents,
   getTorrentByHash,
+  findTorrentByHash,
   getTorrentFiles,
   addMagnet,
 

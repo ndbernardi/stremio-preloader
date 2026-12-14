@@ -280,8 +280,7 @@ async function performDownload(stream, hash) {
   });
 
   try {
-    // Consultamos qBittorrent nuevamente dentro del bloqueo.
-    // No confiamos en una consulta anterior que podría estar desactualizada.
+    // Busca por infohash_v1/infohash_v2 o TorrentID.
     const torrent = await qbit.getTorrentByHash(hash);
 
     if (!torrent) {
@@ -299,11 +298,16 @@ async function performDownload(stream, hash) {
       ];
 
       if (pausedStates.includes(state)) {
-        console.log(`[Stremio] Resuming torrent ${hash}`);
+        console.log(
+          `[Stremio] Resuming torrent ${hash} (qBittorrent ID: ${torrent.hash})`
+        );
 
-        await qbit.resumeTorrent(hash);
+        // Las operaciones de qBittorrent deben usar su TorrentID.
+        await qbit.resumeTorrent(torrent.hash);
       } else {
-        console.log(`[Stremio] Torrent already exists: ${hash}`);
+        console.log(
+          `[Stremio] Torrent already exists: ${hash} (qBittorrent ID: ${torrent.hash})`
+        );
       }
     }
 
@@ -326,8 +330,6 @@ async function startDownload(stream) {
     throw new Error('Invalid torrent infoHash');
   }
 
-  // Si ya hay una operación para este hash,
-  // esperamos esa misma operación.
   const existingOperation = downloadLocks.get(hash);
 
   if (existingOperation) {
@@ -336,7 +338,6 @@ async function startDownload(stream) {
     return existingOperation;
   }
 
-  // Creamos una única operación compartida.
   const operation = performDownload(stream, hash);
 
   downloadLocks.set(hash, operation);
@@ -344,7 +345,6 @@ async function startDownload(stream) {
   try {
     return await operation;
   } finally {
-    // Solo liberamos el bloqueo si sigue siendo nuestra operación.
     if (downloadLocks.get(hash) === operation) {
       downloadLocks.delete(hash);
     }
@@ -512,14 +512,9 @@ async function streams(req, res) {
 
     const torrentioStreams = response.data?.streams || [];
 
+    // Obtenemos la lista una sola vez y buscamos por los hashes
+    // reales de la metadata, no solamente por torrent.hash.
     const torrents = await qbit.getTorrents();
-
-    const torrentsByHash = new Map(
-      torrents.map(torrent => [
-        normalizeHash(torrent.hash),
-        torrent,
-      ])
-    );
 
     const registry = await downloadRegistry.readRegistry();
 
@@ -529,22 +524,28 @@ async function streams(req, res) {
       torrentioStreams.map(async stream => {
         const hash = normalizeHash(stream.infoHash);
 
-        if (!hash) {
+        if (!isValidHash(hash)) {
           return decorateStream(stream, null, false, null);
         }
 
-        const torrent = torrentsByHash.get(hash) || null;
+        const torrent = qbit.findTorrentByHash(torrents, hash);
         const managed = Boolean(registry[hash]);
 
         let files = null;
 
         if (torrent) {
+          // /torrents/files necesita el TorrentID operativo de qBittorrent.
+          const torrentId = normalizeHash(torrent.hash);
+
           try {
-            if (!filesCache.has(hash)) {
-              filesCache.set(hash, qbit.getTorrentFiles(hash));
+            if (!filesCache.has(torrentId)) {
+              filesCache.set(
+                torrentId,
+                qbit.getTorrentFiles(torrentId)
+              );
             }
 
-            files = await filesCache.get(hash);
+            files = await filesCache.get(torrentId);
           } catch (error) {
             console.error(
               `[Stremio] Could not retrieve files for ${hash}:`,
@@ -607,25 +608,30 @@ async function play(req, res) {
 
     console.log(`[Stremio] Play request: ${hash}`);
 
-    // Protege el torrent durante toda la solicitud HTTP.
+    // La identidad estable del registro y playback sigue siendo v1.
     releasePlayback = playbackRegistry.begin(hash);
 
     res.once('finish', releasePlayback);
     res.once('close', releasePlayback);
 
-    // Actualiza el último acceso si el torrent está administrado.
     await downloadRegistry.markAccess(hash);
 
+    // La búsqueda reconoce infohash_v1 aunque el TorrentID haya cambiado.
     const torrent = await qbit.getTorrentByHash(hash);
 
     if (torrent) {
-      const files = await qbit.getTorrentFiles(hash);
+      const torrentId = normalizeHash(torrent.hash);
+
+      // La API de archivos requiere el TorrentID operativo.
+      const files = await qbit.getTorrentFiles(torrentId);
       const file = getStreamFile(files, stream.fileIdx);
 
       if (await isFileAvailable(torrent, file)) {
         const filePath = getFilePath(torrent, file);
 
-        console.log(`[Stremio] Serving local file: ${file.name}`);
+        console.log(
+          `[Stremio] Serving local file: ${file.name} (qBittorrent ID: ${torrentId})`
+        );
 
         return serveLocalFile(req, res, filePath, file);
       }
@@ -646,8 +652,6 @@ async function play(req, res) {
       `Unable to process playback request: ${error.message}`
     );
   } finally {
-    // Si la respuesta terminó antes de registrar los listeners,
-    // liberamos igualmente la protección.
     if (releasePlayback && !res.headersSent && !res.writableEnded) {
       releasePlayback();
     }

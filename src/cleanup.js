@@ -34,20 +34,20 @@ async function runCleanup() {
     const registry = await downloadRegistry.readRegistry();
     const torrents = await qbit.getTorrents();
 
-    const torrentsByHash = new Map(
-      torrents.map(torrent => [
-        String(torrent.hash).toLowerCase(),
-        torrent,
-      ])
-    );
-
     const now = Date.now();
     const expirationMs = config.cache.cleanupHours * 60 * 60 * 1000;
 
     for (const [hash, entry] of Object.entries(registry)) {
       try {
         const normalizedHash = hash.toLowerCase();
-        const torrent = torrentsByHash.get(normalizedHash);
+
+        // La clave del registro es el infoHash v1.
+        // Buscamos el torrent por infohash_v1, infohash_v2
+        // o por su TorrentID si todavía coincide con el v1.
+        const torrent = qbit.findTorrentByHash(
+          torrents,
+          normalizedHash
+        );
 
         // Solo administramos torrents registrados por nuestro addon.
         if (!torrent) {
@@ -107,7 +107,6 @@ async function runCleanup() {
         }
 
         // Releemos el registro justo antes de eliminar.
-        // Así evitamos utilizar una fecha de acceso desactualizada.
         const latestEntry = await downloadRegistry.get(hash);
 
         if (!latestEntry) {
@@ -127,13 +126,18 @@ async function runCleanup() {
           continue;
         }
 
+        // Las operaciones de qBittorrent utilizan su TorrentID,
+        // que puede ser distinto del infoHash v1 del registro.
+        const torrentId = String(torrent.hash).toLowerCase();
+
         console.log(
-          `[Cleanup] Removing expired torrent: ${hash}`
+          `[Cleanup] Removing expired torrent: ${hash} (qBittorrent ID: ${torrentId})`
         );
 
         // true indica que qBittorrent también debe borrar los archivos.
-        await qbit.deleteTorrent(hash, true);
+        await qbit.deleteTorrent(torrentId, true);
 
+        // El registro se elimina usando su identidad estable v1.
         await downloadRegistry.remove(hash);
 
         console.log(
