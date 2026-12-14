@@ -8,6 +8,7 @@ const config = require('../config');
 const qbit = require('../qbit');
 const downloadRegistry = require('../download-registry');
 const playbackRegistry = require('../playback-registry');
+const sortStreams = require('../services/stream-sorter');
 
 // Evita operaciones de descarga simultáneas para el mismo torrent.
 const downloadLocks = new Map();
@@ -550,12 +551,14 @@ async function streams(req, res) {
       })
     );
 
+    const sortedStreams = sortStreams(processedStreams);
+
     console.log(
-      `[Stremio] Returned ${processedStreams.length} streams for ${id}`
+      `[Stremio] Returned ${sortedStreams.length} streams for ${id}`
     );
 
     res.json({
-      streams: processedStreams,
+      streams: sortedStreams,
     });
   } catch (error) {
     console.error('[Stremio] Stream request failed:', error.message);
