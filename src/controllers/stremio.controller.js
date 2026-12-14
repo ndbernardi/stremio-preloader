@@ -208,7 +208,6 @@ async function persistStatus(hash, status, message = null) {
       message
     );
   } catch (error) {
-    // Un fallo del registro no modifica el estado del torrent.
     console.error(
       `[Stremio] Could not persist status for ${hash}:`,
       error.message
@@ -276,8 +275,6 @@ async function getTorrentStatus(
   entry,
   qbitAvailable
 ) {
-  // Si la API no respondió, conservamos el último estado conocido.
-  // Una consulta fallida nunca genera PENDIENTE ni ERROR.
   if (!qbitAvailable) {
     return {
       status: getStoredStatus(entry),
@@ -285,7 +282,6 @@ async function getTorrentStatus(
     };
   }
 
-  // qBittorrent respondió correctamente, pero el torrent no existe.
   if (!torrent) {
     if (
       entry?.status === 'downloading' ||
@@ -329,8 +325,6 @@ async function getTorrentStatus(
     };
   }
 
-  // La información de qBittorrent es la autoridad para determinar
-  // si la descarga terminó. No se consulta ninguna carpeta aquí.
   if (isTorrentComplete(torrent)) {
     try {
       await downloadRegistry.markCompleted(hash);
@@ -348,7 +342,6 @@ async function getTorrentStatus(
   }
 
   if (isTorrentDownloading(torrent)) {
-    // Una descarga marcada como lista no puede retroceder.
     if (entry?.status === 'ready') {
       await persistStatus(
         hash,
@@ -376,8 +369,6 @@ async function getTorrentStatus(
     };
   }
 
-  // Un estado desconocido o contradictorio de qBittorrent
-  // se considera una inconsistencia externa.
   await persistStatus(
     hash,
     'error',
@@ -496,8 +487,6 @@ async function performDownload(stream, hash) {
 
     return true;
   } catch (error) {
-    // No marcamos ERROR por excepciones internas o fallos
-    // transitorios de comunicación. Se conserva el último estado.
     console.error(
       `[Stremio] Download operation failed for ${hash}:`,
       error.message
@@ -713,16 +702,29 @@ async function streams(req, res) {
       `[Stremio] Requesting Torrentio: ${type}/${id}`
     );
 
-    const response = await axios.get(torrentioEndpoint, {
-      timeout: 30000,
-    });
+    let response;
+
+    try {
+      response = await axios.get(torrentioEndpoint, {
+        timeout: 30000,
+      });
+    } catch (error) {
+      console.error(
+        `[Stremio] Torrentio request failed for ${type}/${id}:`,
+        error.message
+      );
+
+      return res.status(502).json({
+        streams: [],
+        error: 'Torrentio is unavailable',
+      });
+    }
 
     const torrentioStreams = Array.isArray(response.data?.streams)
       ? response.data.streams
       : [];
 
-    let torrents = [];
-    let qbitAvailable = true;
+    let torrents;
 
     try {
       torrents = await qbit.getTorrents();
@@ -731,12 +733,15 @@ async function streams(req, res) {
         throw new Error('Invalid torrent list response');
       }
     } catch (error) {
-      qbitAvailable = false;
-
       console.error(
-        '[Stremio] qBittorrent status query failed; preserving stored states:',
+        '[Stremio] qBittorrent connection/authentication failed:',
         error.message
       );
+
+      return res.status(503).json({
+        streams: [],
+        error: 'qBittorrent is unavailable',
+      });
     }
 
     let registry = {};
@@ -759,21 +764,18 @@ async function streams(req, res) {
             stream,
             null,
             null,
-            qbitAvailable
+            true
           );
         }
 
-        const torrent = qbitAvailable
-          ? qbit.findTorrentByHash(torrents, hash)
-          : null;
-
+        const torrent = qbit.findTorrentByHash(torrents, hash);
         const entry = registry[hash] || null;
 
         return decorateStream(
           stream,
           torrent,
           entry,
-          qbitAvailable
+          true
         );
       })
     );
@@ -784,7 +786,7 @@ async function streams(req, res) {
       `[Stremio] Returned ${sortedStreams.length} streams for ${id}`
     );
 
-    res.json({
+    return res.json({
       streams: sortedStreams,
     });
   } catch (error) {
@@ -793,10 +795,9 @@ async function streams(req, res) {
       error.message
     );
 
-    res.status(502).json({
+    return res.status(502).json({
       streams: [],
       error: 'Unable to retrieve streams',
-      message: error.message,
     });
   }
 }
@@ -869,7 +870,6 @@ async function play(req, res) {
         const file = getStreamFile(files, stream.fileIdx);
 
         if (!file) {
-          // No se marca ERROR por no poder interpretar la selección.
           return res.status(404).send(
             'The selected torrent file could not be identified'
           );
@@ -915,7 +915,6 @@ async function play(req, res) {
         'Download started. The video will be available when the download is complete.'
       );
   } catch (error) {
-    // Una excepción de API o de código no cambia el estado persistido.
     console.error(
       '[Stremio] Play request failed:',
       error.message
