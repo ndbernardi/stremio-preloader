@@ -186,6 +186,7 @@ function formatEta(eta) {
 // --------------------------------------------------
 
 async function getTorrentStatus(stream, torrent, managed, files) {
+  // Un archivo completo y disponible siempre tiene prioridad.
   if (torrent) {
     const file = getStreamFile(files, stream.fileIdx);
 
@@ -197,22 +198,17 @@ async function getTorrentStatus(stream, torrent, managed, files) {
     }
   }
 
-  if (!managed) {
-    return {
-      status: 'PRE-DESCARGAR',
-      eta: null,
-    };
-  }
-
+  // Si qBittorrent no tiene el torrent, consultamos el registro.
   if (!torrent) {
     return {
-      status: 'PENDIENTE',
+      status: managed ? 'PENDIENTE' : 'PRE-DESCARGAR',
       eta: null,
     };
   }
 
+  // Si qBittorrent lo tiene, su estado real tiene prioridad
+  // sobre el registro interno.
   const state = String(torrent.state || '').toLowerCase();
-  const downloadSpeed = Number(torrent.dlspeed) || 0;
 
   const errorStates = [
     'error',
@@ -232,7 +228,7 @@ async function getTorrentStatus(stream, torrent, managed, files) {
     'forceddl',
   ];
 
-  if (activeStates.includes(state) && downloadSpeed > 0) {
+  if (activeStates.includes(state)) {
     return {
       status: 'EN DESCARGA',
       eta: formatEta(torrent.eta),
@@ -302,7 +298,6 @@ async function performDownload(stream, hash) {
           `[Stremio] Resuming torrent ${hash} (qBittorrent ID: ${torrent.hash})`
         );
 
-        // Las operaciones de qBittorrent deben usar su TorrentID.
         await qbit.resumeTorrent(torrent.hash);
       } else {
         console.log(
@@ -512,8 +507,6 @@ async function streams(req, res) {
 
     const torrentioStreams = response.data?.streams || [];
 
-    // Obtenemos la lista una sola vez y buscamos por los hashes
-    // reales de la metadata, no solamente por torrent.hash.
     const torrents = await qbit.getTorrents();
 
     const registry = await downloadRegistry.readRegistry();
@@ -534,7 +527,6 @@ async function streams(req, res) {
         let files = null;
 
         if (torrent) {
-          // /torrents/files necesita el TorrentID operativo de qBittorrent.
           const torrentId = normalizeHash(torrent.hash);
 
           try {
@@ -608,7 +600,6 @@ async function play(req, res) {
 
     console.log(`[Stremio] Play request: ${hash}`);
 
-    // La identidad estable del registro y playback sigue siendo v1.
     releasePlayback = playbackRegistry.begin(hash);
 
     res.once('finish', releasePlayback);
@@ -616,13 +607,11 @@ async function play(req, res) {
 
     await downloadRegistry.markAccess(hash);
 
-    // La búsqueda reconoce infohash_v1 aunque el TorrentID haya cambiado.
     const torrent = await qbit.getTorrentByHash(hash);
 
     if (torrent) {
       const torrentId = normalizeHash(torrent.hash);
 
-      // La API de archivos requiere el TorrentID operativo.
       const files = await qbit.getTorrentFiles(torrentId);
       const file = getStreamFile(files, stream.fileIdx);
 
