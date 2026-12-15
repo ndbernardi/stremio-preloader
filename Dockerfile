@@ -7,6 +7,7 @@ COPY package*.json ./
 RUN npm install --omit=dev
 
 COPY src ./src
+COPY jobs ./jobs
 
 EXPOSE 7000
 

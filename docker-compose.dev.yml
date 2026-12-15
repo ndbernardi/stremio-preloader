@@ -3,6 +3,10 @@ services:
   qbittorrent:
     image: lscr.io/linuxserver/qbittorrent:latest
     container_name: qbittorrent
+    depends_on:
+      stremio-proxy:
+        condition: service_healthy
+        restart: true
     environment:
       PUID: 1000
       PGID: 1000
@@ -23,14 +27,20 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: stremio-proxy
-    depends_on:
-      - qbittorrent
     volumes:
       - ${TORRENTS_HOST_PATH}:/downloads/torrents
       - ${APP_DATA_PATH}:/app/data
+      - ${QBIT_CONFIG_PATH}:/qbit-config
     ports:
       - "7000:7000"
     env_file:
       - .env.dev
+    environment:
+      QBIT_CONFIG_FILE: /qbit-config/qBittorrent/qBittorrent.conf
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
     restart: unless-stopped
 

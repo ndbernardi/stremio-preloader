@@ -1,8 +1,8 @@
 # Current Project Status
 
 **Review date:** 2026-12-15  
-**Branch reviewed:** `feature/cleanup`  
-**Basis:** inspection of the current code and manual tests of the DEV proxy in Docker. No automated tests were run and no production deployment was performed.
+**Branch reviewed:** `feature/qbitAuto`
+**Basis:** inspection of the current code, manual tests of the DEV proxy in Docker, and a successful DEV Compose rebuild on 2026-12-15. No automated tests were run and no production deployment was performed.
 
 ## Summary
 
@@ -26,6 +26,8 @@ The project aims to prevent buffering interruptions during high-quality playback
 - `lastAccessAt` and `updatedAt` are updated in memory on each READY request and persisted in a batch when the 60-second TTL expires.
 - Registry writes still use the existing write queue and temporary-file-plus-rename flow. READY entries and other state changes are persisted when they occur; only playback activity timestamps are deferred.
 - Automatic cleanup of expired READY content, protected by entries recorded as active in `playback-registry.js`.
+- qBittorrent bootstrap configuration in `jobs/qbitconfig.job.js`: at API startup it writes WebUI credentials into the mounted qBittorrent config before the API becomes healthy; after qBittorrent starts, it uses the qBittorrent repository to verify connectivity and apply the configured username and download path when they differ. It retries weekly after startup.
+- DEV Compose starts the proxy first and starts qBittorrent after the proxy healthcheck succeeds. The proxy and qBittorrent share the configured qBittorrent config volume.
 - Separate DEV and PROD Compose files; `.env.example` contains example values and placeholders.
 
 ## Verification performed
@@ -37,6 +39,8 @@ The project aims to prevent buffering interruptions during high-quality playback
 - **Comparison with `main`:** playing Dune through the DEV proxy built from `main` also produced a burst of `/play` requests (56 requests and 55 READY-serving messages between 08:14:49Z and 08:15:43Z). The request frequency was therefore not introduced by the `feature/cleanup` cache.
 - **ENOENT on the baseline:** during that `main` test, the proxy logged `ENOENT` while opening `/app/data/managed-torrents.json`. It has not been established whether the `feature/cleanup` cache resolves this issue.
 - **Production:** this version has not been deployed to or verified in production.
+- **qBittorrent bootstrap in DEV:** `docker compose --env-file .env.dev -f docker-compose.dev.yml up -d --build` completed; `stremio-proxy` became healthy and qBittorrent started. Proxy logs confirmed credentials preparation, repository authentication, and that the configured settings already matched. `GET http://localhost:7000/qbittorrent` returned HTTP 200 with qBittorrent version `v5.3.1`.
+- **qBittorrent password update in DEV:** after changing `QBIT_PASS`, force-recreating the Compose services caused the API to prepare the persisted config before qBittorrent started. The job authenticated and applied/verified preferences; a login to `http://localhost:7001/api/v2/auth/login` using the current `.env.dev` credentials returned HTTP 204, and the user confirmed WebUI login. The effective qBittorrent `save_path` was verified as `/downloads/torrents`, mounted from the configured host torrent directory.
 
 Manual verification does not prove behavior for all clients, files, or concurrency conditions. Performance was not benchmarked with a registry containing 1,500 movies.
 
@@ -51,6 +55,6 @@ Manual verification does not prove behavior for all clients, files, or concurren
 7. `.env.prod` is ignored and is not present in this checkout, so its values cannot be checked here. `docker-compose.prod.yml` expects host variables such as `TORRENTS_HOST_PATH`, `QBIT_CONFIG_PATH`, and `APP_DATA_PATH`.
 8. The README does not consistently explain how to pass the environment file to Compose for host-path interpolation.
 9. There is no automated coverage for playback, HEAD, Range, cleanup, or concurrency.
-10. **Next planned task (not implemented):** automate initial qBittorrent configuration, including WebUI credentials and the default download path from environment variables, to reduce manual setup for new deployments. No implementation approach has been selected.
+10. qBittorrent startup configuration and password update after Compose recreation are manually verified in DEV. The weekly scheduled execution has not been independently exercised. No automated coverage is configured for this job.
 
 These observations describe known limits or differences. They do not authorize or prescribe fixes.

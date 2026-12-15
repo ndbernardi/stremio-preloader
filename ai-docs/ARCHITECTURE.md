@@ -8,7 +8,13 @@ This document describes the structure and flows present in the current branch. I
 
 ### Express application
 
-`src/index.js` configures Express, CORS, middleware, routes, and cleanup startup. Stremio manifest, streams, and playback are routed through `src/routes/stremio.routes.js`; torrent management is routed through `src/routes/torrents.routes.js`.
+`src/index.js` configures Express, CORS, middleware, routes, and cleanup startup. Before opening the HTTP listener, it calls `jobs/qbitconfig.job.js` to prepare qBittorrent's persisted WebUI credentials. It exposes `/health` for Compose health ordering and `/qbittorrent` for API connectivity checks. After the listener starts, it starts cleanup and the qBittorrent configuration job. Stremio manifest, streams, and playback are routed through `src/routes/stremio.routes.js`; torrent management is routed through `src/routes/torrents.routes.js`.
+
+### qBittorrent configuration job
+
+`jobs/qbitconfig.job.js` reads the configured qBittorrent user, password, URL, and download path. The startup preparation writes the username and a qBittorrent-compatible password hash into the config file on the shared persistent config volume before qBittorrent starts. The asynchronous job then verifies API access through `qbittorrent.repository.js`, compares the username and download path, and applies/ verifies preferences through that repository when needed. It runs once at API startup and is scheduled weekly with `node-cron`.
+
+In DEV Compose, `qbittorrent` depends on the proxy healthcheck. The proxy can become healthy after its config-file preparation and HTTP startup; qBittorrent then starts, and the job retries API connectivity during its initial run. The job's configuration file path is supplied by Compose as `/qbit-config/qBittorrent/qBittorrent.conf`.
 
 ### Controllers
 
@@ -42,6 +48,7 @@ Torrentio discovers streams. qBittorrent reports download status and provides th
 | Module | Observed responsibility |
 |---|---|
 | `src/index.js` | Configures Express, routes, and cleanup; exposes qBittorrent health. |
+| `jobs/qbitconfig.job.js` | Prepares persisted qBittorrent WebUI credentials before API startup completes, applies/verifies API preferences through the repository at startup, and schedules weekly runs. |
 | `src/config.js` | Loads dotenv, validates `HOST_IP`, and defines add-on, integration, path, and cleanup configuration. |
 | `src/controllers/stremio.controller.js` | HTTP contract and coordination for streams, preloading, READY, and playback. |
 | `src/controllers/torrents.controller.js` | Torrent-management HTTP contract. |
