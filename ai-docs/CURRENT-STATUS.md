@@ -1,75 +1,55 @@
-# Estado actual del proyecto
+# Current Project Status
 
-**Fecha del estado de referencia:** 2026-12-14  
-**Base:** inspección estática del código y la configuración, más una verificación manual de playback reportada por el usuario. No se ejecutaron pruebas automatizadas.
+**Review date:** 2026-12-15  
+**Branch reviewed:** `feature/cleanup`  
+**Basis:** inspection of the current code and manual tests of the DEV proxy in Docker. No automated tests were run and no production deployment was performed.
 
-## Resumen
+## Summary
 
-Stremio Preloader contiene una aplicación Node.js/Express que integra el addon de Stremio con Torrentio y qBittorrent. Implementa consulta y ordenamiento de streams, solicitud de descargas, persistencia local de estados en JSON, registro de metadata READY, playback desde archivos locales con soporte HTTP Range y limpieza automática de contenido READY vencido.
+Stremio Preloader is a Node.js/Express application that integrates the Stremio add-on with Torrentio and qBittorrent. It requests preloads, persists torrent states and file inventories in `managed-torrents.json`, and serves READY torrent files from the local filesystem.
 
-El producto busca resolver la frustración de reproducir películas de alta calidad con interrupciones repetidas por buffering. La estrategia implementada es precargar el torrent en el servidor y servirlo desde el filesystem una vez que está completo.
+The project aims to prevent buffering interruptions during high-quality playback by preloading the torrent and serving the completed file from local storage.
 
-Las funciones listadas reflejan lo que está implementado según inspección del código; no se consideran verificadas en runtime salvo donde se indique expresamente. El proyecto no tiene una suite de pruebas configurada: `npm test` termina con `Error: no test specified` y código de error. El README afirma que hubo pruebas reales de playback en un Smart TV, pero esa afirmación no se verificó aquí.
+## Implemented functionality
 
-## Funcionalidades implementadas en el código
+- Stremio add-on for movies and series, with a manifest and stream endpoint.
+- Add-on identity configured through `ADDON_ID` and `ADDON_NAME`. `.env.dev` defines a DEV identity distinct from the production identity used by default.
+- Torrentio integration through `src/repositories/torrentio.repository.js` and qBittorrent integration through `src/repositories/qbittorrent.repository.js`.
+- Services between controllers and repositories: `stremio.service.js` and `torrents.service.js`.
+- Stream sorting, status presentation, and qBittorrent lookup only when not all streams are registered as READY.
+- Torrent preloading, resuming stopped torrents, and concurrent operation locks keyed by hash.
+- Persistent JSON registry with `pending`, `downloading`, `ready`, and `error` states.
+- READY transition based on `progress >= 1` and `amount_left === 0`, with the file inventory persisted from qBittorrent.
+- Local playback of READY entries from the filesystem, file selection by index, path validation, and HTTP Range support.
+- Explicit `HEAD /stremio/play` route that returns file metadata without opening a video read stream.
+- In-memory cache of the READY playback entry, indexed by normalized infoHash. It does not store the video or the complete JSON registry.
+- `lastAccessAt` and `updatedAt` are updated in memory on each READY request and persisted in a batch when the 60-second TTL expires.
+- Registry writes still use the existing write queue and temporary-file-plus-rename flow. READY entries and other state changes are persisted when they occur; only playback activity timestamps are deferred.
+- Automatic cleanup of expired READY content, protected by entries recorded as active in `playback-registry.js`.
+- Separate DEV and PROD Compose files; `.env.example` contains example values and placeholders.
 
-- Addon de Stremio con manifiesto para películas y series y endpoint de streams.
-- Consulta de streams a Torrentio, etiquetado de estado y ordenamiento.
-- Cliente de qBittorrent Web API con autenticación y operaciones de consulta, agregado, pausa, reanudación y eliminación.
-- Solicitud de precarga desde playback: genera un magnet con el infohash y trackers disponibles, y agrega o reanuda el torrent.
-- Registro persistente `managed-torrents.json` con los estados `pending`, `downloading`, `ready` y `error`.
-- Transición a READY condicionada a `progress >= 1` y `amount_left === 0`. Al completar, obtiene el inventario desde qBittorrent y persiste `torrentName` y archivos con índice, nombre relativo y tipo.
-- Playback local de registros READY, resolución por índice de archivo, comprobación de existencia y respuesta de archivo desde filesystem.
-- Ruta explícita `HEAD /stremio/play`: para registros READY devuelve encabezados del archivo sin abrir un stream de lectura. El usuario confirmó que, después del cambio, Opera GX carga la película al instante.
-- Handler de HTTP Range con respuesta `206 Partial Content` para rangos válidos y `416` para rangos inválidos.
-- Validación de rutas READY con `path.resolve()` y `path.relative()`.
-- Registro en memoria de reproducciones activas para que cleanup las omita.
-- Cleanup iniciado con la aplicación, con ejecución inicial y luego cada 15 minutos. La expiración se configura con `CLEANUP_HOURS` y el valor por defecto del código es 72 horas.
-- Compose separados para DEV y PROD, con volúmenes compartidos entre la aplicación y qBittorrent.
+## Verification performed
 
-## Verificación disponible
+- **Automated test suite:** none is configured. `npm test` and other automated tests were not run.
+- **HEAD on the `feature/cleanup` DEV proxy:** five manual requests to Dune's READY file returned HTTP 200 after fixing a variable-scope error found during the first attempt.
+- **Deferred persistence:** the JSON timestamp was unchanged immediately after those requests; Dune's `lastAccessAt` changed after the cache TTL expired. During playback, `lastAccessAt` was also observed updating while requests continued.
+- **Manual Dune playback in DEV:** logs showed repeated requests served as READY, with no errors during the observed interval. This verifies only that environment and movie.
+- **Comparison with `main`:** playing Dune through the DEV proxy built from `main` also produced a burst of `/play` requests (56 requests and 55 READY-serving messages between 08:14:49Z and 08:15:43Z). The request frequency was therefore not introduced by the `feature/cleanup` cache.
+- **ENOENT on the baseline:** during that `main` test, the proxy logged `ENOENT` while opening `/app/data/managed-torrents.json`. It has not been established whether the `feature/cleanup` cache resolves this issue.
+- **Production:** this version has not been deployed to or verified in production.
 
-- **Pruebas automatizadas:** no configuradas. `package.json` define `test` como un comando que informa que no hay pruebas y finaliza con error.
-- **Ejecución de pruebas automatizadas en este relevamiento:** ninguna.
-- **Pruebas HTTP, Docker o integración con qBittorrent en este relevamiento:** ninguna.
-- **Verificación manual del manejo HEAD:** el usuario confirmó que la película carga al instante en Opera GX después de la corrección. Esta observación verifica el caso probado en su entorno; no equivale a una prueba automatizada ni acredita otros clientes o archivos.
-- **Pruebas manuales históricas:** el README declara playback real en Smart TV con contenido 4K HDR; no se inspeccionaron evidencias ni se reprodujo esa prueba.
+Manual verification does not prove behavior for all clients, files, or concurrency conditions. Performance was not benchmarked with a registry containing 1,500 movies.
 
-Por lo tanto, las funciones listadas arriba están **implementadas según inspección de código**, pero no deben interpretarse como **verificadas mediante pruebas en este relevamiento**.
+## Known pending items and observations
 
-## Pendientes y observaciones conocidas
+1. `/play` logs do not include the HTTP method, `Range` header, bytes served, or request duration. Request frequency alone cannot show how many requests open a video stream or how much content they read.
+2. READY playback avoids repeated JSON reads while an entry is cached, but each request still calls `stat()` on the media file; each GET opens a stream to serve the requested content.
+3. A pending `lastAccessAt` update can be lost if the process exits before the TTL expires. READY registration and other state changes do not depend on this deferred write.
+4. `ENOENT` for `managed-torrents.json` was observed on `main`; its cause and resolution remain unknown.
+5. `src/controllers/stremio.controller.js` still contains a large part of the Stremio flow, even though Torrentio and qBittorrent API access now goes through services and repositories.
+6. `AGENTS.md` specifies torrenting port `7002`; both Compose files configure `TORRENTING_PORT` and publish TCP/UDP port `61205`.
+7. `.env.prod` is ignored and is not present in this checkout, so its values cannot be checked here. `docker-compose.prod.yml` expects host variables such as `TORRENTS_HOST_PATH`, `QBIT_CONFIG_PATH`, and `APP_DATA_PATH`.
+8. The README does not consistently explain how to pass the environment file to Compose for host-path interpolation.
+9. There is no automated coverage for playback, HEAD, Range, cleanup, or concurrency.
 
-Estas observaciones describen diferencias visibles; no implican una decisión de corrección:
-
-1. **Puerto de torrenting:** `AGENTS.md` especifica `7002`, mientras ambos Compose establecen `TORRENTING_PORT: 61205` y publican TCP/UDP en `61205`.
-2. **Variables de almacenamiento PROD:** `docker-compose.prod.yml` referencia `${TORRENTS_HOST_PATH}`, pero `.env.prod` declara `INCOMPLETE_HOST_PATH` y `COMPLETED_HOST_PATH`; no declara `TORRENTS_HOST_PATH`. El Compose actual monta una ruta de descargas, no dos rutas separadas.
-3. **Interpolación de Compose:** los archivos usan variables `${...}` para rutas de host. `env_file` se configura para el contenedor de la aplicación; por sí solo no proporciona valores para la interpolación del archivo Compose. El README muestra `docker compose up -d` sin indicar el archivo de entorno, mientras existen `.env.dev` y `.env.prod`.
-4. **Validación de READY en streams:** cuando el registro indica `ready`, el endpoint de streams lo presenta como `[LISTO]` sin comprobar allí que el archivo siga disponible. La existencia se comprueba al solicitar playback.
-5. **Registro READY inválido:** playback detecta rutas inválidas o archivos ausentes sin consultar qBittorrent, pero intenta persistir estado `error`. `AGENTS.md` describe esos casos como registros inválidos; la política exacta de estado no se resuelve en este documento.
-6. **Cobertura y documentación:** no hay suite de pruebas configurada. El README indica que las instrucciones de instalación están en proceso y que la documentación de despliegue se completará antes de la primera versión estable. Las instrucciones para agentes están en `AGENTS.md`; el estado, la arquitectura y las decisiones de referencia están en `ai-docs/`.
-
-## Estructura relevante observada
-
-- `src/index.js`: inicialización de Express, rutas y cleanup.
-- `src/controllers/stremio.controller.js`: manifiesto, streams, precarga, transición READY y playback.
-- `src/controllers/torrents.controller.js`: API de gestión de torrents.
-- `src/qbit.js`: cliente de qBittorrent Web API.
-- `src/download-registry.js`: almacenamiento JSON del registro administrado.
-- `src/playback-registry.js`: reproducciones activas en memoria.
-- `src/cleanup.js`: limpieza periódica.
-- `src/services/stream-sorter.js`: ordenamiento de streams.
-- `src/routes/`: rutas HTTP de Stremio y torrents.
-- `docker-compose.dev.yml`, `docker-compose.prod.yml`, `Dockerfile`: despliegue en contenedores.
-
-## Lectura de este estado
-
-- **Implementado** significa que existe una ruta o mecanismo correspondiente en el código inspeccionado.
-- **Verificado** requiere pruebas automatizadas o evidencia de runtime posterior al comportamiento descrito.
-- Las discrepancias de Compose y variables describen el repositorio; no implican autorización ni recomendación para corregirlas.
-
-## Playback local
-
-El endpoint distingue las solicitudes `HEAD` de las solicitudes `GET`. Para un registro READY, HEAD devuelve metadata del archivo sin abrir su stream; GET sirve el archivo local con soporte de rangos.
-
-La reproducción inicial lenta observada en Opera GX quedó resuelta en el caso reportado tras añadir el manejo HEAD. El usuario confirmó que ahora carga al instante. La confirmación es manual y específica de ese entorno y archivo; no hay una prueba automatizada configurada para este flujo.
-
+These observations describe known limits or differences. They do not authorize or prescribe fixes.

@@ -1,64 +1,51 @@
-# Decisiones técnicas reflejadas en el proyecto
+# Technical Decisions Reflected in the Project
 
-Este documento registra decisiones ya establecidas por las instrucciones del proyecto o claramente reflejadas en el código. No convierte las discrepancias pendientes en decisiones ni establece cambios futuros.
+This document records decisions that were agreed on or are clearly reflected in the implementation. Open observations are listed separately and are not presented as decisions.
 
-## Decisiones establecidas por las instrucciones del proyecto
+## Persistence and READY state
 
-### No utilizar una base de datos externa
+### The managed registry is local JSON
 
-El registro administrado se persiste en `managed-torrents.json`. Esto sigue la directriz del proyecto de mantener persistencia local sin una base de datos externa.
+Managed torrents are persisted in `managed-torrents.json`; the project does not use an external database. Writes are serialized through a queue and saved using a temporary file followed by a rename.
 
-### qBittorrent como fuente de estado durante la descarga
+### qBittorrent is the source of truth during downloads
 
-El código consulta qBittorrent para conocer torrents en proceso, obtener progreso y estado y detectar completitud. La completitud se basa en `progress >= 1` y `amount_left === 0`.
+The application queries qBittorrent for in-progress torrent state and to gather the metadata needed for the READY transition. The implemented completion condition is `progress >= 1` and `amount_left === 0`.
 
-### READY debe conservar metadata suficiente para operar localmente
+### A READY entry must operate locally
 
-Al completar un torrent, el código obtiene su inventario desde qBittorrent y persiste `torrentName`, lista plana de archivos, índice, ruta relativa, tipo y timestamps. No persiste tamaños de archivos en la estructura READY que construye.
+When a torrent completes, its inventory and required metadata are persisted in the registry. READY playback and cleanup use the registry and filesystem; they do not query qBittorrent.
 
-### El playback READY debe ser local e independiente de qBittorrent
+### Repeated access to READY metadata is cached by infoHash
 
-Las ramas de streams y playback reconocen las entradas READY y evitan consultar qBittorrent para ellas. El playback selecciona un archivo del inventario persistido y lo sirve desde filesystem.
+During playback, the application caches only the READY entry being served, keyed by normalized infoHash. It does not cache video bytes or the full JSON registry. Requests update `lastAccessAt` and `updatedAt` in memory; when the implemented 60-second TTL expires, those timestamps are merged into the current JSON registry through the write queue. The full document is still serialized and atomically replaced, but less often than once per request.
 
-### Las rutas de contenido deben permanecer bajo el directorio configurado
+The READY transition and other state changes continue to be persisted immediately. The cache batches activity timestamps only. Cached metadata must not recreate removed entries or change an entry that is no longer READY.
 
-El código valida rutas mediante `path.resolve()` y `path.relative()` al construir paths de contenido READY y al eliminar archivos durante cleanup.
+## Integrations and organization
 
-### Las reproducciones activas deben protegerse del cleanup
+### External provider calls go through repositories and services
 
-El registro de playback en memoria cuenta reproducciones por hash. Cleanup consulta ese registro y omite el contenido que se encuentra en reproducción.
+`torrentio.repository.js` and `qbittorrent.repository.js` encapsulate external APIs. Controllers delegate these operations to services. `stremio.controller.js` still contains Stremio coordination logic; the extraction is partial.
 
-### Cleanup periódico con expiración configurable
+### DEV and PROD use separate add-on identities
 
-El código ejecuta cleanup al iniciar y luego cada 15 minutos. `CLEANUP_HOURS` define la expiración y el valor predeterminado del código es 72 horas.
+The manifest reads its ID and name from `ADDON_ID` and `ADDON_NAME`. `.env.dev` defines a distinct DEV ID; the code fallback is the production ID. Real environment files are kept out of version control.
 
-### Configuración separada para DEV y PROD
+## Local playback
 
-El proyecto contiene `docker-compose.dev.yml`, `docker-compose.prod.yml`, `.env.dev` y `.env.prod`. Los archivos de entorno están excluidos del control de versiones mediante la regla `.env.*` de `.gitignore` (con excepción de `.env.example`).
+- The served file is selected using qBittorrent's original file index and validated to remain under `DOWNLOAD_DIR`.
+- `HEAD /play` is explicitly routed and, for READY content, returns HTTP metadata without opening a video read stream.
+- GET supports HTTP Range and serves content from the filesystem through a stream.
+- Active playback is tracked in memory so cleanup can skip those torrents.
 
-## Decisiones de implementación observables
+## Open observations that are not decisions
 
-Estas decisiones describen mecanismos concretos del código; no necesariamente constituyen acuerdos de producto independientes:
+- A similar burst of `/play` requests was observed on `main` and `feature/cleanup`; the cache did not introduce the request frequency. Current logs do not identify the HTTP method, range, duration, or exact cause of each request.
+- The same `main` test logged `ENOENT` while opening `/app/data/managed-torrents.json`. It has not been established whether the cache change eliminates that condition.
+- The code performs one `fs.stat()` check per READY request; GET opens a stream to serve the request. Their cost has not been measured.
+- There is no automated coverage for playback, HEAD, Range, concurrency, or cleanup.
+- Compose configures torrenting port `61205`, while `AGENTS.md` specifies `7002`.
+- `.env.prod` is ignored and is not present in the checkout, so production values cannot be verified here.
 
-- El registro persistente se almacena como JSON, se lee bajo demanda y serializa escrituras con una cola en memoria.
-- Las escrituras del registro se realizan primero a un archivo temporal y luego se renombran al destino.
-- El registro de playback y los locks de descargas concurrentes se mantienen en memoria.
-- La clasificación de archivos READY se infiere por extensión y produce los tipos `video`, `subtitle` u `other`.
-- La URL de playback del addon transporta los datos del stream en JSON codificado como Base64 URL-safe.
-- El proxy anuncia soporte de rangos HTTP y tiene un handler para solicitudes de rango de bytes.
-- `HEAD /play` tiene una ruta explícita. Para contenido READY devuelve metadata HTTP obtenida del registro y `fs.stat()`, sin abrir el stream de lectura del video. Este es un comportamiento reflejado en el código, no una decisión adicional de producto.
-- qBittorrent se integra mediante su Web API `/api/v2` usando Axios.
-
-## Observaciones que no son decisiones
-
-Los siguientes puntos son diferencias o aspectos no verificados y se mantienen abiertos:
-
-- El puerto torrenting configurado en Compose es 61205, mientras `AGENTS.md` especifica 7002.
-- PROD referencia `TORRENTS_HOST_PATH`, mientras `.env.prod` declara `INCOMPLETE_HOST_PATH` y `COMPLETED_HOST_PATH`.
-- La invocación documentada en README no especifica explícitamente qué archivo de entorno debe usarse para la interpolación de Compose.
-- El endpoint de streams etiqueta como READY las entradas READY sin comprobar allí la disponibilidad física de los archivos.
-- Ante un archivo READY ausente o una ruta READY inválida, playback intenta persistir estado `error`; queda pendiente acordar si ese comportamiento representa el manejo deseado del registro inválido.
-- La implementación estática de HTTP Range no fue verificada mediante solicitudes HTTP en este relevamiento.
-
-Estas observaciones no prescriben correcciones ni fijan una decisión sobre cómo resolverlas.
-
+These observations remain open and do not prescribe changes.

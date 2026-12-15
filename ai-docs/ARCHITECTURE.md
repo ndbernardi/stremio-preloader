@@ -1,132 +1,98 @@
-# Arquitectura implementada
+# Implemented Architecture
 
-## Alcance
+## Scope
 
-Este documento describe la arquitectura que se observa en el código actual. No representa una arquitectura objetivo ni afirma que los flujos hayan sido verificados en ejecución.
+This document describes the structure and flows present in the current branch. It distinguishes behavior visible in code from available manual verification; it does not describe a target architecture.
 
-## Componentes y responsabilidades
+## Components
 
-### Stremio Preloader
+### Express application
 
-Aplicación Node.js con Express. Sirve el manifiesto y los streams del addon, expone endpoints de gestión de torrents y atiende solicitudes de playback. También administra el registro JSON y el proceso de limpieza.
+`src/index.js` configures Express, CORS, middleware, routes, and cleanup startup. Stremio manifest, streams, and playback are routed through `src/routes/stremio.routes.js`; torrent management is routed through `src/routes/torrents.routes.js`.
 
-### Torrentio
+### Controllers
 
-Proveedor externo consultado desde `src/controllers/stremio.controller.js` para obtener streams de películas o series. La URL base se configura con `TORRENTIO_URL`, con un valor predeterminado en `src/config.js`.
+- `src/controllers/stremio.controller.js` handles the Stremio HTTP contract and still contains much of the coordination logic for streams, preloading, READY transitions, and playback.
+- `src/controllers/torrents.controller.js` handles the torrent HTTP API and delegates application operations to the corresponding service.
 
-### qBittorrent
+Controllers do not call external APIs directly.
 
-Motor de descargas y API de estado para torrents que todavía no tienen un registro READY. El cliente está en `src/qbit.js`; usa la Web API bajo `/api/v2`, mantiene una cookie de sesión en memoria y vuelve a autenticar ante respuestas HTTP 401 o 403.
+### Services
 
-### Filesystem
+- `src/services/stremio.service.js` provides the manifest, queries Torrentio, and coordinates qBittorrent operations required by the Stremio flow. It also avoids querying qBittorrent for streams whose registry entry is READY.
+- `src/services/torrents.service.js` validates magnets and coordinates torrent-management operations.
+- `src/services/stream-sorter.js` sorts processed streams.
 
-Los torrents y los datos de la aplicación se guardan en rutas configurables. La aplicación y qBittorrent reciben un volumen compartido para los archivos descargados. La metadata persistente se escribe bajo `DATA_DIR`.
+### Repositories and external integrations
 
-### Registro persistente
+- `src/repositories/torrentio.repository.js` encapsulates HTTP requests to Torrentio.
+- `src/repositories/qbittorrent.repository.js` encapsulates the qBittorrent Web API, including authentication and external operations used by services.
 
-`src/download-registry.js` mantiene `managed-torrents.json`. Crea el directorio y el archivo si faltan, conserva una copia en memoria si el contenido JSON no se puede parsear, y serializa escrituras con una cola y reemplazo de archivo temporal.
+Torrentio discovers streams. qBittorrent reports download status and provides the inventory used to create a READY entry. READY playback does not query qBittorrent.
 
-### Registro de playback
+### Persistence and files
 
-`src/playback-registry.js` usa un `Map` en memoria para contar reproducciones activas por hash. No persiste entre reinicios.
+- `src/download-registry.js` manages `managed-torrents.json` under `DATA_DIR`.
+- `src/playback-registry.js` keeps an in-memory count of active playback requests by infoHash.
+- Media is stored under `DOWNLOAD_DIR`; the application and qBittorrent share the volume configured in Docker Compose.
+- No external database is used.
 
-## Módulos principales
+## Main modules
 
-| Módulo | Responsabilidad observada |
+| Module | Observed responsibility |
 |---|---|
-| `src/index.js` | Crea Express, habilita CORS y JSON, monta rutas, expone un endpoint de estado de qBittorrent y arranca cleanup al iniciar el servidor. |
-| `src/config.js` | Carga dotenv, valida `HOST_IP` y construye configuración de puertos, qBittorrent, Torrentio, directorios y expiración. |
-| `src/controllers/stremio.controller.js` | Implementa manifiesto, consulta a Torrentio, clasificación de estados, preparación de descarga, inventario READY y playback local con Range. |
-| `src/controllers/torrents.controller.js` | Lista y busca torrents en qBittorrent y recibe magnets para agregar. |
-| `src/qbit.js` | Encapsula autenticación y solicitudes a la Web API de qBittorrent. |
-| `src/download-registry.js` | Lee, actualiza y elimina registros JSON con estados y metadata. |
-| `src/playback-registry.js` | Registra playback activo en memoria. |
-| `src/cleanup.js` | Busca registros READY vencidos y elimina contenido y registro, omitiendo playback activo. |
-| `src/services/stream-sorter.js` | Ordena streams por etiqueta de estado, preferencia de idioma y orden original. |
-| `src/routes/stremio.routes.js` | Define rutas del manifiesto, streams, HEAD de playback y playback GET. |
-| `src/routes/torrents.routes.js` | Define endpoints para listar, consultar y agregar torrents. |
+| `src/index.js` | Configures Express, routes, and cleanup; exposes qBittorrent health. |
+| `src/config.js` | Loads dotenv, validates `HOST_IP`, and defines add-on, integration, path, and cleanup configuration. |
+| `src/controllers/stremio.controller.js` | HTTP contract and coordination for streams, preloading, READY, and playback. |
+| `src/controllers/torrents.controller.js` | Torrent-management HTTP contract. |
+| `src/services/stremio.service.js` | Manifest, Torrentio/qBittorrent coordination, and torrent lookup rules for streams. |
+| `src/services/torrents.service.js` | Validation and coordination of torrent operations. |
+| `src/repositories/torrentio.repository.js` | Torrentio HTTP client. |
+| `src/repositories/qbittorrent.repository.js` | qBittorrent Web API client. |
+| `src/download-registry.js` | JSON registry, write queue, and READY playback-entry cache. |
+| `src/playback-registry.js` | In-memory active playback tracking. |
+| `src/cleanup.js` | Removes expired READY content that is not marked active. |
+| `src/routes/stremio.routes.js` | Manifest, streams, and HEAD/GET `/play` routes. |
+| `src/routes/torrents.routes.js` | List, look up, and add torrents. |
 
-Los flujos principales de Stremio (consulta, estado, descarga, READY y playback) están concentrados en un único controlador grande, `stremio.controller.js`.
+## Persistent registry and writes
 
-## Flujos observados
+`managed-torrents.json` is an object indexed by normalized infoHash. Entries store state, timestamps, and, for READY, the inventory needed to locate files.
 
-### Consulta de streams
+Registry writes are serialized through `writeQueue`. `saveRegistry()` serializes the JSON object to a temporary file and renames that file over the destination. The playback cache does not replace this persistence layer.
 
-1. Stremio llama a `/stremio/stream/:type/:id.json`.
-2. La aplicación consulta Torrentio.
-3. Lee el registro persistente y determina si necesita consultar la lista de torrents de qBittorrent. Cuando los streams válidos ya tienen registro `ready`, no solicita esa lista.
-4. Para streams no READY, compara el infohash con los identificadores reportados por qBittorrent y deriva un estado visible.
-5. Ordena los streams y devuelve el resultado.
+## Download and READY transition flow
 
-### Solicitud de precarga
+1. The streams endpoint queries Torrentio through the service and reads the registry.
+2. If any valid stream is not registered as READY, the service queries qBittorrent. If all are READY, it returns an empty torrent list and avoids that query.
+3. Playback for a non-READY entry queries qBittorrent through the service and adds or resumes the torrent when appropriate.
+4. Completion requires `progress >= 1` and `amount_left === 0`.
+5. The application obtains the inventory from qBittorrent, validates paths and file types, and persists READY metadata in `managed-torrents.json`.
+6. The transition and other state changes are saved through the queue and atomic JSON replacement.
 
-1. Stremio solicita la URL de playback creada para un stream.
-2. La aplicación decodifica la información del stream y consulta el registro local.
-3. Si no existe una entrada READY o ERROR, consulta qBittorrent para ese hash.
-4. Si el torrent no existe, construye un magnet usando infohash y trackers, y lo envía a qBittorrent. Si está pausado o detenido, intenta reanudarlo.
-5. Registra los estados de procesamiento. El código usa un lock en memoria por hash para reutilizar operaciones de descarga concurrentes.
+## READY playback flow
 
-### Transición a READY
+1. `HEAD /stremio/play` and `GET /stremio/play` use the same controller. The request data contains the infoHash and optionally a file index, encoded as URL-safe Base64.
+2. `playback-registry.js` tracks the request while its response remains active.
+3. `download-registry.getForPlayback()` looks for a READY entry in an in-memory cache keyed by normalized infoHash. On a cache miss it reads the persistent registry; non-READY entries continue through the existing flow.
+4. A cached READY entry contains only that torrent's metadata, including its inventory. It does not contain video bytes or the full JSON registry. Each request updates `lastAccessAt` and `updatedAt` in memory.
+5. The TTL is 60 seconds. On expiry, pending activity is merged into the latest registry inside `writeQueue`; only that hash's timestamps are changed if the entry still exists and is still READY. Other writes also preserve cached timestamps. A removed entry or one that is no longer READY is not recreated from the cache.
+6. Persistence still serializes and atomically replaces the complete JSON file because storage is one JSON document. This happens less often than once per request.
+7. READY playback selects the file by its original qBittorrent index, validates that the path stays under `DOWNLOAD_DIR`, and calls `fs.stat()` once per request to prepare the response. HEAD returns headers without opening a video stream. GET uses `fs.createReadStream()` and supports HTTP ranges.
+8. The READY branch does not query qBittorrent. If the path or file is unavailable, playback returns an error and attempts to persist `error` status.
 
-1. La completitud requiere que qBittorrent reporte `progress >= 1` y `amount_left === 0`.
-2. La aplicación resuelve el path del contenido y valida que esté dentro del directorio de descargas configurado.
-3. Obtiene de qBittorrent el inventario de archivos y construye rutas relativas, índices y tipos inferidos por extensión.
-4. Persiste `torrentName`, `files` y timestamps en `managed-torrents.json`.
-5. El código evita consultar qBittorrent desde la rama de streams READY y desde el playback de una entrada READY.
+The cache exists only in memory. If the process exits before the TTL expires, the pending activity timestamp can be lost; READY persistence is not delayed or replaced by the cache.
 
-### Playback READY
+## Cleanup
 
-1. El endpoint `/stremio/play` decodifica el hash y el índice opcional del archivo.
-2. Registra playback activo y actualiza `lastAccessAt` cuando existe una entrada.
-3. Para estado READY, selecciona el video mediante el índice original del inventario (o el único video si no se recibió índice).
-4. Construye y valida la ruta dentro del directorio de descargas, comprueba que sea un archivo y lo sirve desde filesystem.
-5. No consulta qBittorrent en esta rama. Las solicitudes Range parciales se responden con `206`; los rangos inválidos con `416`.
-6. Si la ruta o el archivo no están disponibles, responde con error HTTP y el código intenta actualizar el estado del registro a `error`.
+Cleanup runs at startup and every 15 minutes thereafter. It reads the persistent registry, considers expired READY entries using `completedAt` and `lastAccessAt`, skips hashes recorded as active, and removes the files and registry entry. It does not query qBittorrent for READY content.
 
-### Consulta HEAD de playback
+## Add-on identity and environments
 
-El router registra `HEAD /play` explícitamente antes de `GET /play`. Ambas rutas utilizan el controlador de playback. Para una entrada READY, `serveLocalFile()` obtiene `fs.stat()`, configura los encabezados y termina la respuesta HEAD sin crear `fs.createReadStream()`.
+`src/services/stremio.service.js` builds the manifest using `ADDON_ID` and `ADDON_NAME` from `src/config.js`. The code fallback is the production ID. `.env.dev` defines the DEV ID and name; `.env.example` contains placeholders and example values. `.env.dev` and `.env.prod` are local files ignored by Git.
 
-La respuesta HEAD de un archivo READY incluye `Content-Length`, `Content-Type`, `Accept-Ranges` y `Cache-Control`, pero no el contenido del video. El tamaño se obtiene de `stats.size`; no se lee el archivo para calcularlo. Esta rama no consulta qBittorrent. Como HEAD comparte el controlador `play`, también lee el registro y actualiza `lastAccessAt` cuando existe una entrada.
+`docker-compose.dev.yml` and `docker-compose.prod.yml` define the environments. The proxy listens on port 7000 by default, and the qBittorrent WebUI uses port 7001. Both Compose files configure torrenting port `61205`; the difference from `AGENTS.md` is recorded in `CURRENT-STATUS.md`.
 
-Si HEAD llega cuando el registro no está READY, continúa por el controlador `play` existente. Según el estado de qBittorrent, ese flujo puede consultar el torrent, construir READY si acaba de completarse, o iniciar/reanudar una descarga y responder `202`. La rama READY sí termina en el handler de metadata sin abrir el archivo.
+## Verification scope
 
-Si el torrent aún no está READY, playback consulta qBittorrent. Si descubre que ya completó, intenta construir primero el registro READY y luego sirve el archivo local.
-
-### Cleanup
-
-Cleanup comienza al iniciar el servidor, hace una pasada inicial y luego se ejecuta cada 15 minutos. Inspecciona el registro JSON y considera únicamente entradas READY. Calcula actividad con `completedAt` y `lastAccessAt`, omite contenido vencido si hay playback activo, vuelve a leer la entrada y comprueba otra vez la actividad y el playback antes de borrar. Elimina el directorio de contenido o los archivos inventariados para contenido en la raíz, y luego elimina la entrada del registro. No consulta qBittorrent.
-
-## HTTP expuesto
-
-### Addon Stremio (`/stremio`)
-
-- `GET /manifest.json`: manifiesto del addon.
-- `GET /stream/:type/:id.json`: streams para películas o series.
-- `HEAD /play?data=...`: consulta de metadata; para READY devuelve encabezados sin transmitir el archivo.
-- `GET /play?data=...`: solicitud de precarga o playback local según el estado. READY sirve el archivo del filesystem y admite rangos HTTP.
-
-### Gestión de torrents (`/torrents`)
-
-- `GET /`: lista torrents de qBittorrent.
-- `GET /:hash`: busca un torrent por hash.
-- `POST /`: recibe `{ "magnet": "..." }` y solicita agregarlo.
-
-### Salud de qBittorrent
-
-- `GET /qbittorrent`: obtiene versión de la aplicación qBittorrent y responde con estado de servicio.
-
-## Despliegue y configuración observados
-
-`Dockerfile` usa `node:20-alpine`, instala dependencias de producción y ejecuta `npm start`. Hay Compose separados para DEV y PROD. Ambos definen qBittorrent con la imagen `lscr.io/linuxserver/qbittorrent:latest` y montan directorios compartidos; PROD además configura DNS explícito. La aplicación escucha por defecto en el puerto 7000 y qBittorrent WebUI se configura en 7001.
-
-Las variables se cargan mediante dotenv para la aplicación y Compose recibe rutas de host mediante interpolación. Hay observaciones de nombres de variables y puertos pendientes consignadas en `ai-docs/CURRENT-STATUS.md`; este documento no propone resolverlas.
-
-## Comportamiento de playback y tiempos
-
-- `fs.stat()` obtiene metadata del archivo, incluido su tamaño, sin leer el contenido del video.
-- GET sin `Range` sirve el archivo mediante `fs.createReadStream()`; GET con un rango admitido transmite el tramo solicitado.
-- HEAD para READY devuelve metadata y termina sin iniciar la lectura secuencial del archivo.
-- El log `Serving READY local file` se escribe antes de transmitir el archivo. Por sí solo, no confirma cuándo se envió el primer byte ni cuándo terminó la respuesta.
-- La captura de Opera GX que motivó el manejo HEAD mostraba una solicitud `HEAD 200`, `Content-Length: 11769149704` y una espera cercana a 7,8 minutos. La corrección ya está en el código; su efecto todavía no se ha observado en una captura posterior.
-
+The cache, HEAD responses, and Dune playback were manually checked on the DEV proxy during this session. No automated test suite is configured. The frequency of `/play` requests is not interpreted as one request per HLS segment: the add-on logs do not record method, range, or duration.

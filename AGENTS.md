@@ -1,213 +1,213 @@
 # AGENTS.md — Stremio Preloader
 
-## 1. Propósito del proyecto
+## 1. Project purpose
 
-Stremio Preloader es un addon y proxy local para Stremio, desarrollado con Node.js y Docker.
+Stremio Preloader is a local Stremio add-on and proxy built with Node.js and Docker.
 
-Su objetivo es precargar contenido mediante torrents antes de reproducirlo, evitando interrupciones por buffering durante la reproducción, especialmente en archivos 4K de gran tamaño (20–100 GB o más).
+Its goal is to preload content through torrents before playback, preventing buffering interruptions, especially with large 4K files (20–100 GB or more).
 
-El proyecto nació de una frustración concreta: intentar ver una película de alta calidad y sufrir interrupciones constantes mientras el reproductor carga el buffer. La precarga y la reproducción local buscan evitar esa experiencia.
+The project began with a specific frustration: trying to watch a high-quality movie and facing constant interruptions while the player buffers. Preloading and local playback are intended to prevent that experience.
 
-La reproducción de contenido completamente descargado debe realizarse desde el almacenamiento local, sin depender de la velocidad de Internet.
+Fully downloaded content must be played from local storage, independently of Internet speed.
 
-Objetivos principales:
+Main goals:
 
-- Inicio de reproducción lo más rápido posible.
-- Evitar buffering durante la reproducción.
-- Priorizar siempre los archivos locales completos.
-- Automatizar la gestión de descargas.
-- Mantener una arquitectura sencilla y mantenible.
-- No depender de una base de datos externa.
-- Facilitar la instalación y configuración (plug & play).
+- Start playback as quickly as possible.
+- Prevent buffering during playback.
+- Always prioritize complete local files.
+- Automate download management.
+- Keep the architecture simple and maintainable.
+- Avoid requiring an external database.
+- Make installation and configuration easy (plug and play).
 
-## 2. Instrucciones obligatorias para Codex
+## 2. Mandatory instructions for Codex
 
-Antes de realizar cualquier tarea:
+Before starting any task:
 
-1. Leer estas instrucciones en el `AGENTS.md` de la raíz. Si existe otro `AGENTS.md` en un directorio padre o en un subdirectorio relevante, leer también esas instrucciones.
-2. Leer `ai-docs/CURRENT-STATUS.md` para conocer el estado real y los límites de verificación.
-3. Consultar `ai-docs/ARCHITECTURE.md` al analizar un flujo o responsabilidad del sistema.
-4. Consultar `ai-docs/DECISIONS.md` antes de proponer cambios que puedan afectar decisiones existentes.
-5. Inspeccionar los archivos reales involucrados. El código y el comportamiento observado tienen prioridad sobre una descripción documental que pudiera estar desactualizada.
+1. Read the root `AGENTS.md`. If another `AGENTS.md` exists in a parent directory or relevant subdirectory, read it too.
+2. Read `ai-docs/CURRENT-STATUS.md` to understand the actual state and verification limits.
+3. Consult `ai-docs/ARCHITECTURE.md` when analyzing a flow or responsibility.
+4. Consult `ai-docs/DECISIONS.md` before proposing changes that could affect existing decisions.
+5. Inspect the actual files involved. Code and observed behavior take priority over documentation that may be outdated.
 
-### Propósito de `ai-docs/`
+### Purpose of `ai-docs/`
 
-`ai-docs/` contiene el contexto de referencia escrito para agentes de IA que se incorporen al proyecto. Debe permitir entender el motivo del producto, su estado vigente, su arquitectura y sus decisiones sin reconstruir el contexto desde conversaciones anteriores.
+`ai-docs/` contains reference context written for AI agents joining the project. It should explain the product's purpose, current state, architecture, and decisions without requiring agents to reconstruct context from prior conversations.
 
-Estos documentos son referencias de conocimiento, no una bitácora. Describen el estado actual y las reglas que siguen vigentes; no deben convertirse en una secuencia cronológica de cambios. Distinguir siempre entre comportamiento implementado, comportamiento observado en runtime y comportamiento verificado mediante pruebas.
+These documents are knowledge references, not a change log. They describe the current state and rules that remain in force; they must not become a chronological sequence of changes. Always distinguish implemented behavior, behavior observed at runtime, and behavior verified through tests.
 
-### Autorización obligatoria antes de modificar
+### Explicit authorization required before changes
 
-Codex debe trabajar bajo demanda y respetar estrictamente las instrucciones del usuario.
+Codex must work on demand and strictly follow the user's instructions.
 
-**Está prohibido realizar cambios sin una orden explícita del usuario.**
+**Changes without an explicit user instruction are prohibited.**
 
-Esto incluye:
+This includes:
 
-- Modificar archivos existentes.
-- Crear archivos o carpetas.
-- Eliminar archivos.
-- Refactorizar código.
-- Cambiar configuraciones.
-- Instalar, actualizar o eliminar dependencias.
-- Ejecutar scripts que modifiquen el proyecto.
-- Aplicar correcciones automáticamente.
-- Modificar documentación.
+- Modifying existing files.
+- Creating files or folders.
+- Deleting files.
+- Refactoring code.
+- Changing configuration.
+- Installing, updating, or removing dependencies.
+- Running scripts that modify the project.
+- Applying fixes automatically.
+- Modifying documentation.
 
-#### Flujo de trabajo obligatorio
+#### Required workflow
 
-1. El usuario plantea una tarea o problema.
-2. Codex inspecciona y analiza el código necesario, sin modificarlo.
-3. Codex explica qué encontró y propone una solución.
-4. Codex espera la autorización explícita del usuario.
-5. Solamente después de recibir autorización puede realizar los cambios aprobados.
-6. Una vez terminados, informa exactamente qué modificó y qué pruebas ejecutó.
+1. The user describes a task or problem.
+2. Codex inspects and analyzes the relevant code without modifying it.
+3. Codex explains what it found and proposes a solution.
+4. Codex waits for the user's explicit authorization.
+5. Only after receiving authorization may Codex make the approved changes.
+6. When finished, Codex reports exactly what it changed and which tests it ran.
 
-#### Límites de autorización
+#### Limits of authorization
 
-- Pedir una opinión o análisis NO autoriza modificaciones.
-- Solicitar investigar un problema NO autoriza corregirlo.
-- Solicitar una propuesta NO autoriza implementarla.
-- Autorizar un cambio específico NO autoriza modificaciones adicionales.
-- Si durante una tarea aparece la necesidad de modificar otros archivos o ampliar el alcance, debe solicitar autorización nuevamente.
-- La autorización para una tarea no constituye autorización permanente para tareas futuras.
+- Asking for an opinion or analysis does NOT authorize changes.
+- Asking to investigate a problem does NOT authorize fixing it.
+- Asking for a proposal does NOT authorize implementation.
+- Authorizing one specific change does NOT authorize additional changes.
+- If a task requires changing other files or expanding scope, ask for authorization again.
+- Authorization for one task is not ongoing authorization for future tasks.
 
-**La decisión final sobre qué se modifica, cuándo se modifica y qué cambios se aceptan siempre pertenece al usuario.**
+**The user always makes the final decision about what is changed, when it is changed, and which changes are accepted.**
 
-No asumir autorizaciones implícitas ni actuar por iniciativa propia.
+Do not assume implied authorization or act on your own initiative.
 
-### Reglas generales de trabajo
+### General working rules
 
-- Priorizar evidencia real: código, logs, respuestas HTTP y comportamiento observado.
-- No inventar problemas ni anticipar escenarios hipotéticos innecesarios.
-- No agregar complejidad preventiva sin una necesidad demostrada.
-- Proponer el cambio mínimo que resuelva el problema identificado.
-- No modificar módulos que no estén relacionados con la tarea autorizada.
-- No reemplazar funcionalidades existentes sin comprender sus dependencias.
-- No asumir que una implementación funciona sin probarla.
-- No marcar funcionalidades como terminadas sin evidencia.
-- Mantener compatibilidad entre los módulos.
-- Explicar brevemente qué se propone modificar y por qué.
-- Cuando se modifique un archivo, presentar el archivo completo y no fragmentos, salvo que el usuario solicite expresamente una modificación puntual.
+- Prioritize real evidence: code, logs, HTTP responses, and observed behavior.
+- Do not invent problems or anticipate unnecessary hypothetical scenarios.
+- Do not add preventive complexity without a demonstrated need.
+- Propose the smallest change that addresses the identified problem.
+- Do not modify modules unrelated to the authorized task.
+- Do not replace existing functionality without understanding its dependencies.
+- Do not assume an implementation works without testing it.
+- Do not mark functionality as complete without evidence.
+- Preserve compatibility between modules.
+- Briefly explain what you propose to change and why.
+- When modifying a file, present the complete file rather than fragments, unless the user explicitly requests a focused change.
 
-Si falta información para realizar un cambio correctamente, solicitar únicamente la información necesaria.
+If information is missing, ask only for what is necessary to proceed correctly.
 
-## 3. Arquitectura general
+## 3. General architecture
 
-Responsabilidades:
+Responsibilities:
 
 ### Torrentio
 
-Proveedor encargado de descubrir y devolver streams disponibles.
+Provider responsible for discovering and returning available streams.
 
-Debe mantenerse desacoplado del resto del sistema para permitir reemplazarlo por otro proveedor en el futuro.
+Keep it decoupled from the rest of the system so another provider can replace it in the future.
 
 ### Stremio Preloader
 
-Responsabilidades:
+Responsibilities:
 
-- Implementar el addon de Stremio.
-- Consultar el proveedor de streams.
-- Identificar torrents.
-- Administrar solicitudes de precarga.
-- Consultar qBittorrent cuando corresponda.
-- Mantener el registro persistente.
-- Identificar contenido completamente descargado.
-- Servir archivos locales mediante HTTP.
-- Priorizar la reproducción local.
+- Implement the Stremio add-on.
+- Query the stream provider.
+- Identify torrents.
+- Manage preload requests.
+- Query qBittorrent when appropriate.
+- Maintain the persistent registry.
+- Identify fully downloaded content.
+- Serve local files over HTTP.
+- Prioritize local playback.
 
 ### qBittorrent
 
-Motor de descargas torrent.
+Torrent download engine.
 
-Es la fuente de verdad para el estado de las descargas mientras están en proceso y durante la transición a READY.
+It is the source of truth for download status while a torrent is in progress and during its transition to READY.
 
 ### Filesystem
 
-Almacenamiento físico de los archivos descargados.
+Physical storage for downloaded files.
 
-Una vez que un contenido alcanza READY, su administración debe depender del registro persistente y del filesystem, no de qBittorrent.
+Once content reaches READY, its management must depend on the persistent registry and filesystem, not qBittorrent.
 
-### managed-torrents.json
+### `managed-torrents.json`
 
-Registro persistente de torrents administrados por Stremio Preloader.
+Persistent registry of torrents managed by Stremio Preloader.
 
-No utilizar una base de datos externa.
+Do not use an external database.
 
-### playback-registry.js
+### `playback-registry.js`
 
-Registro en memoria de reproducciones activas.
+In-memory registry of active playback requests.
 
-Debe utilizarse para evitar que cleanup elimine contenido que está siendo reproducido.
+Use it to prevent cleanup from deleting content that is being played.
 
-## 4. Regla fundamental: READY
+## 4. Fundamental READY rule
 
-Esta es una de las decisiones arquitectónicas más importantes del proyecto.
+This is one of the project's most important architectural decisions.
 
-Cuando un torrent termina de descargarse, Stremio Preloader debe realizar todas las consultas necesarias a qBittorrent para obtener la información necesaria para construir su registro READY.
+When a torrent finishes downloading, Stremio Preloader must perform all necessary qBittorrent queries to obtain the information required to build its READY registry entry.
 
-Una vez completado ese proceso:
+After that process is complete:
 
-**No volver a consultar qBittorrent para ese torrent.**
+**Never query qBittorrent for that torrent again.**
 
-Esto aplica a:
+This applies to:
 
 - Playback.
-- Solicitudes de streams/status.
+- Stream/status requests.
 - Cleanup.
-- Acceso a archivos locales.
-- Verificaciones posteriores de contenido READY.
+- Local file access.
+- Later checks of READY content.
 
-La información necesaria debe quedar persistida en `managed-torrents.json`.
+All required information must be persisted in `managed-torrents.json`.
 
-Si un registro READY existe pero sus archivos físicos ya no están disponibles, debe detectarse el problema y manejarse como un registro inválido. No consultar qBittorrent ni reiniciar automáticamente la descarga en esa solicitud.
+If a READY entry exists but its physical files are unavailable, detect and handle it as an invalid registry entry. Do not query qBittorrent or automatically restart the download as part of that request.
 
-## 5. Estados de los torrents
+## 5. Torrent states
 
-Estados acordados:
+Agreed states:
 
-- `pending`: solicitud de precarga registrada.
-- `downloading`: descarga en curso.
-- `ready`: contenido completamente descargado e inventariado.
-- `error`: error durante el procesamiento.
+- `pending`: preload request registered.
+- `downloading`: download in progress.
+- `ready`: content fully downloaded and inventoried.
+- `error`: processing error.
 
-Representación visual en Stremio:
+Stremio UI representation:
 
-| Estado interno | Estado visible |
+| Internal state | Visible state |
 |---|---|
 | pending | [PENDIENTE] |
 | downloading | [EN DESCARGA - ETA] |
 | ready | [LISTO] |
 | error | [ERROR] |
 
-El estado [LISTO] significa que el contenido está completo y disponible localmente.
+The `[LISTO]` state means the content is complete and available locally.
 
-No utilizar [LISTO EN DISCO].
+Do not use `[LISTO EN DISCO]`.
 
-## 6. Criterios para declarar READY
+## 6. READY criteria
 
-No utilizar tamaños estimados de Torrentio ni tamaños anunciados por el proveedor.
+Do not use Torrentio estimates or provider-advertised file sizes.
 
-La comprobación de completitud debe basarse en qBittorrent:
+Completion must be confirmed by qBittorrent:
 
 - `progress >= 1`
 - `amount_left === 0`
 
-Una vez confirmada la completitud:
+After confirming completion:
 
-1. Obtener los datos reales del torrent.
-2. Obtener el inventario de archivos mediante qBittorrent.
-3. Resolver la ubicación real del contenido.
-4. Validar que las rutas sean seguras.
-5. Identificar los tipos de archivo.
-6. Persistir toda la metadata necesaria.
-7. Marcar el torrent como READY.
+1. Obtain the real torrent data.
+2. Obtain the file inventory from qBittorrent.
+3. Resolve the actual content location.
+4. Validate that paths are safe.
+5. Identify file types.
+6. Persist all required metadata.
+7. Mark the torrent READY.
 
-No marcar READY si falta metadata necesaria.
+Do not mark a torrent READY if required metadata is missing.
 
-## 7. Estructura del registro READY
+## 7. READY registry structure
 
-Ejemplo:
+Example:
 
 ```json
 {
@@ -239,104 +239,113 @@ Ejemplo:
 }
 ```
 
-Reglas:
+Rules:
 
-- `torrentName`: nombre real de la carpeta o raíz del contenido.
-- `files`: inventario completo de archivos.
-- `index`: índice original asignado por qBittorrent.
-- `name`: ruta relativa del archivo dentro de la raíz del contenido.
-- `type`: `video`, `subtitle` u `other`.
-- No guardar tamaños de archivos.
-- No guardar `lastMessage` cuando el estado sea READY.
-- Conservar los nombres originales, incluyendo Unicode, espacios, paréntesis y caracteres especiales.
+- `torrentName`: actual content folder or root name.
+- `files`: complete file inventory.
+- `index`: original file index assigned by qBittorrent.
+- `name`: file path relative to the content root.
+- `type`: `video`, `subtitle`, or `other`.
+- Do not store file sizes.
+- Do not store `lastMessage` when the state is READY.
+- Preserve original names, including Unicode, spaces, parentheses, and special characters.
 
-El inventario es plano: las carpetas se representan mediante rutas relativas dentro de `files[].name`.
+The inventory is flat: folders are represented by relative paths in `files[].name`.
 
-No crear registros independientes para las carpetas.
+Do not create separate registry entries for folders.
 
-El índice no representa una posición dentro de una carpeta. Es el identificador de archivo asignado por qBittorrent.
+The index is not a position within a folder. It is the file identifier assigned by qBittorrent.
 
-Para resolver un archivo solicitado por Stremio, utilizar:
+Resolve a file requested by Stremio with:
 
 ```js
 files.find(file => file.index === Number(fileIdx))
 ```
 
-Después construir la ruta física utilizando `torrentName` y `name`.
+Then build the physical path from `torrentName` and `name`.
 
-## 8. Seguridad de rutas
+## 8. Path security
 
-Toda ruta recibida o construida debe validarse.
+Validate every received or constructed path.
 
-Utilizar `path.resolve()` y `path.relative()` para impedir path traversal.
+Use `path.resolve()` and `path.relative()` to prevent path traversal.
 
-Nunca permitir que un nombre de archivo termine resolviendo fuera del directorio de descargas.
+Never allow a filename to resolve outside the downloads directory.
 
-Conservar las rutas relativas y los nombres originales.
+Preserve relative paths and original names.
 
-No asumir que el archivo principal está directamente en la raíz del torrent.
+Do not assume the main video is directly under the torrent root. Movies may be nested one or more directories deep.
 
-Las películas pueden encontrarse dentro de uno o varios niveles de subdirectorios.
+## 9. Local playback
 
-## 9. Reproducción local
+Priority rule:
 
-Regla prioritaria:
+**If content is complete and available locally, always use the local file.**
 
-**Si el contenido está completo y disponible localmente, siempre se debe utilizar el archivo local.**
+Do not fall back to the Internet when a valid READY copy exists.
 
-No recurrir a Internet cuando existe una copia READY válida.
-
-El playback READY debe utilizar exclusivamente:
+READY playback must use only:
 
 - `managed-torrents.json`.
 - `playback-registry.js`.
-- Filesystem.
+- The filesystem.
 
-No consultar qBittorrent para localizar ni validar nuevamente contenido READY.
+Do not query qBittorrent to locate or revalidate READY content.
 
-No implementar streaming parcial.
+### READY metadata cache during playback
 
-El proxy debe soportar correctamente las solicitudes HTTP Range, necesarias para la reproducción, búsqueda y saltos de posición.
+`src/download-registry.js` keeps an in-memory cache keyed by normalized infoHash for READY entries being served:
 
-Verificar el comportamiento de los códigos HTTP correspondientes, especialmente `206 Partial Content`.
+- Cache only the READY entry and its inventory; do not cache video bytes or the complete `managed-torrents.json` object.
+- On playback cache hits, update `lastAccessAt` and `updatedAt` in memory without reading or rewriting the JSON for every request.
+- The implemented TTL is 60 seconds. On expiry, merge pending activity into the latest registry version, using `writeQueue` and the temporary-file-plus-rename save process.
+- Merge only timestamps for an entry that still exists and remains READY. Do not recreate removed entries or revert a changed state.
+- Persist the READY transition and other state changes immediately; only activity timestamp writes are deferred.
+- The cache does not avoid accessing the video file: each READY request calls `fs.stat()`, and each GET streams from the filesystem.
+
+Do not implement partial-download streaming.
+
+The proxy must correctly support HTTP Range requests, which are required for playback, seeking, and skipping.
+
+Verify relevant HTTP status codes, especially `206 Partial Content`.
 
 ## 10. Cleanup
 
-Configuración acordada:
+Agreed configuration:
 
-- Expiración: 72 horas sin actividad.
-- Frecuencia de comprobación: cada 15 minutos.
+- Expiration: 72 hours without activity.
+- Check frequency: every 15 minutes.
 
-Reglas:
+Rules:
 
-- No eliminar contenido incompleto.
-- No eliminar contenido en reproducción.
-- Eliminar contenido READY vencido.
-- Eliminar el registro persistente correspondiente.
-- Utilizar exclusivamente registry y filesystem para READY.
-- No consultar qBittorrent para contenido READY.
+- Do not delete incomplete content.
+- Do not delete content currently being played.
+- Delete expired READY content.
+- Delete the corresponding persistent registry entry.
+- Use only the registry and filesystem for READY content.
+- Do not query qBittorrent for READY content.
 
-La limpieza debe ser automática.
+Cleanup must run automatically.
 
-## 11. Docker y entornos
+## 11. Docker and environments
 
-El proyecto se desarrolla inicialmente en Windows mediante Docker Desktop.
+The project is initially developed on Windows with Docker Desktop.
 
-Producción se ejecuta en Debian.
+Production runs on Debian.
 
-No asumir rutas específicas de almacenamiento del host.
+Do not assume host storage paths.
 
-La configuración debe provenir de variables de entorno.
+Configuration must come from environment variables.
 
-Puertos acordados:
+Agreed ports:
 
-| Servicio | Puerto |
+| Service | Port |
 |---|---:|
 | Stremio Preloader | 7000 |
 | qBittorrent WebUI | 7001 |
 | qBittorrent torrenting | 7002 |
 
-Imagen de qBittorrent:
+qBittorrent image:
 
 `lscr.io/linuxserver/qbittorrent:latest`
 
@@ -344,106 +353,106 @@ Timezone:
 
 `America/Argentina/Buenos_Aires`
 
-Separar configuraciones DEV y PROD.
+Keep DEV and PROD configuration separate.
 
-Archivos de entorno:
+Environment files:
 
 - `.env.dev`
 - `.env.prod`
 
-Los secretos nunca deben quedar hardcodeados en código ni en archivos versionados.
+Never hardcode secrets in code or versioned files.
 
-Para Windows DEV, Docker Compose debe iniciarse utilizando el archivo de entorno correspondiente.
+On Windows DEV, start Docker Compose using the appropriate environment file.
 
-## 12. Seguridad y permisos
+## 12. Security and permissions
 
-- No hardcodear contraseñas.
-- No incluir tokens ni credenciales en logs.
-- No versionar archivos `.env`.
-- No realizar cambios de permisos amplios.
-- No utilizar `chmod 777`.
-- En Linux, modificar permisos únicamente sobre las carpetas específicas necesarias.
-- No realizar deploys ni modificaciones en producción sin autorización explícita del usuario.
+- Do not hardcode passwords.
+- Do not include tokens or credentials in logs.
+- Do not commit `.env` files.
+- Do not make broad permission changes.
+- Never use `chmod 777`.
+- On Linux, change permissions only on the specific required folders.
+- Do not deploy to or modify production without the user's explicit authorization.
 
-## 13. Preferencias de desarrollo
+## 13. Development preferences
 
-El usuario prioriza:
+The user prioritizes:
 
-- Simplicidad.
-- Automatización fiable.
-- Plug & play.
-- Mantenibilidad.
-- Rendimiento real.
-- Cambios pequeños y verificables.
-- Documentación clara.
+- Simplicity.
+- Reliable automation.
+- Plug-and-play setup.
+- Maintainability.
+- Real performance.
+- Small, verifiable changes.
+- Clear documentation.
 
-Evitar:
+Avoid:
 
-- Sobreingeniería.
-- Refactorizaciones innecesarias.
-- Dependencias adicionales sin justificación.
-- Soluciones basadas en hipótesis no verificadas.
-- Cambios preventivos que no respondan a un problema real.
+- Overengineering.
+- Unnecessary refactoring.
+- Dependencies without justification.
+- Solutions based on unverified assumptions.
+- Preventive changes unrelated to a real problem.
 
-Cuando sea posible automatizar de manera fiable una tarea, automatizarla.
+When a task can be automated reliably, automate it.
 
-Los pasos manuales inevitables deben documentarse con instrucciones claras, motivos y solución de problemas.
+Document unavoidable manual steps with clear instructions, reasons, and troubleshooting guidance.
 
-## 14. Git y deploys
+## 14. Git and deployments
 
-Codex puede leer y modificar el código local y ejecutar pruebas de desarrollo autorizadas.
+Codex may read and modify local code and run authorized development tests.
 
-El usuario conserva el control de:
+The user retains control of:
 
 - Git.
 - Commits.
-- Push.
-- Deploys.
-- Servidor Debian.
-- Configuración productiva.
+- Pushes.
+- Deployments.
+- The Debian server.
+- Production configuration.
 
-No ejecutar operaciones de Git ni deploys salvo solicitud explícita.
+Do not run Git operations or deploy unless explicitly requested.
 
-No modificar producción automáticamente.
+Do not modify production automatically.
 
-## 15. Documentación
+## 15. Documentation
 
-Mantener actualizados estos documentos cuando el usuario autorice cambios de documentación:
+When the user authorizes documentation changes, keep these documents current:
 
-- `AGENTS.md`: propósito, restricciones y forma de trabajo para agentes.
-- `ai-docs/CURRENT-STATUS.md`: capacidades actuales, verificación disponible y observaciones abiertas.
-- `ai-docs/ARCHITECTURE.md`: componentes, flujos, contratos y persistencia reales.
-- `ai-docs/DECISIONS.md`: decisiones acordadas y mecanismos que el código refleja claramente.
+- `AGENTS.md`: project purpose, constraints, and agent workflow.
+- `ai-docs/CURRENT-STATUS.md`: current capabilities, available verification, and open observations.
+- `ai-docs/ARCHITECTURE.md`: actual components, flows, contracts, and persistence.
+- `ai-docs/DECISIONS.md`: agreed decisions and mechanisms clearly reflected in code.
 
-Al finalizar una tarea autorizada:
+At the end of an authorized task:
 
-1. Actualizar `ai-docs/CURRENT-STATUS.md` cuando cambie el estado del proyecto, describiendo el estado vigente y su verificación; no agregar una entrada de bitácora.
-2. Registrar decisiones nuevas en `ai-docs/DECISIONS.md` solo cuando hayan sido acordadas o estén claramente reflejadas en la implementación. No elevar observaciones a decisiones.
-3. Actualizar `ai-docs/ARCHITECTURE.md` si cambian responsabilidades, interfaces o flujos.
-4. No declarar una funcionalidad terminada sin haberla verificado.
+1. Update `ai-docs/CURRENT-STATUS.md` when project status changes, describing the current state and its verification; do not add a chronological change-log entry.
+2. Add decisions to `ai-docs/DECISIONS.md` only when they are agreed or clearly reflected in the implementation. Do not turn observations into decisions.
+3. Update `ai-docs/ARCHITECTURE.md` when responsibilities, interfaces, or flows change.
+4. Do not describe a feature as complete unless it has been verified.
 
-No inventar información que no esté confirmada por el código o las pruebas.
+Do not invent information that is not confirmed by code or tests.
 
-## Instrucción final
+## Final instruction
 
-La prioridad es continuar el proyecto existente respetando su arquitectura y decisiones.
+The priority is to continue the existing project while respecting its architecture and decisions.
 
-Antes de modificar cualquier cosa, entender cómo funciona actualmente.
+Understand how the system currently works before changing anything.
 
-No reinventar funcionalidades que ya están implementadas.
+Do not reinvent functionality that is already implemented.
 
-No cambiar decisiones arquitectónicas por preferencias personales.
+Do not change architectural decisions based on personal preference.
 
-Ante un problema, investigar primero los logs y el código real, identificar la causa y proponer el cambio mínimo necesario.
+For a problem, first investigate the actual logs and code, identify the cause, and propose the smallest necessary change.
 
-**Ninguna modificación está autorizada por defecto. Codex debe esperar siempre una orden explícita del usuario antes de cambiar archivos, crear o eliminar contenido, ejecutar acciones que alteren el proyecto o modificar documentación.**
+**No change is authorized by default. Codex must always wait for explicit user instructions before changing files, creating or deleting content, running actions that modify the project, or changing documentation.**
 
-La estabilidad y la simplicidad del proyecto tienen prioridad sobre agregar funcionalidades o abstracciones innecesarias.
+Stability and simplicity take priority over adding features or unnecessary abstractions.
 
-## Uso del contexto por agentes entrantes
+## Context for incoming agents
 
-- Tratar `ai-docs/CURRENT-STATUS.md` como una fotografía del código, no como una promesa de que cada capacidad ya fue probada.
-- Usar `ai-docs/ARCHITECTURE.md` para orientarse y luego confirmar los detalles en los módulos indicados.
-- Usar `ai-docs/DECISIONS.md` para reconocer decisiones establecidas y revisar las observaciones antes de inferir que una discrepancia fue resuelta.
-- Incorporar al análisis los logs, respuestas HTTP, encabezados y tiempos que aporte el usuario.
-- No afirmar que un cambio resolvió un problema hasta que exista evidencia posterior al cambio.
+- Treat `ai-docs/CURRENT-STATUS.md` as a snapshot of the code, not a promise that every capability has been tested.
+- Use `ai-docs/ARCHITECTURE.md` for orientation, then confirm details in the referenced modules.
+- Use `ai-docs/DECISIONS.md` to identify established decisions and review open observations before assuming a discrepancy has been resolved.
+- Include logs, HTTP responses, headers, and timings supplied by the user in the analysis.
+- Do not claim a change fixed a problem until there is evidence collected after the change.
