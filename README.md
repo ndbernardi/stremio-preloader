@@ -1,152 +1,310 @@
 # Stremio Preloader
 
-**Smoother Stremio playback through server-side torrent preloading.**
+**Preload torrents before playback. Watch completed content directly from local storage.**
 
-Stremio Preloader is a lightweight, self-hosted companion for Stremio that downloads selected torrents on your server before playback.
+Stremio Preloader is a self-hosted Stremio add-on and local streaming proxy built with Node.js, Express, Docker, Torrentio, and qBittorrent.
 
-Instead of relying entirely on your TV or streaming device to buffer large torrent streams, Stremio Preloader delegates downloading to a server running qBittorrent. Once a file is fully downloaded, playback is served directly from local storage.
+Its purpose is simple: reduce buffering interruptions during high-quality playback by downloading content before it is played. Once a torrent is fully downloaded, playback is served directly from local storage instead of relying on the Internet connection.
 
-Designed especially for large 4K and HDR content, it aims to reduce buffering interruptions and provide a smoother playback experience on Smart TVs and other Stremio-compatible devices.
+The project is designed for large media files, including high-bitrate 4K content.
 
 ## Features
 
-- **Server-side preloading:** Downloads torrents on your server before playback.
-- **Local playback:** Prioritizes fully downloaded files stored locally.
-- **qBittorrent integration:** Uses qBittorrent as the download engine and source of truth for download status.
-- **Stream sorting:** Organizes available streams through a dedicated sorting service.
-- **Automatic cleanup:** Removes eligible completed downloads after a configurable retention period.
-- **Lightweight architecture:** No external database required.
-- **Docker-based deployment:** Designed to run on Windows and Linux.
-- **Persistent storage:** Keeps download data and application state across container restarts.
+- **Torrent preloading:** Automatically requests torrents through qBittorrent when a Stremio stream is selected.
+- **Local playback priority:** Fully downloaded content is always served from local storage.
+- **No partial-download streaming:** Playback from the local filesystem is only available once the torrent is complete.
+- **HTTP Range support:** Supports seeking and other playback operations that require partial content responses.
+- **Automatic download management:** Tracks torrent states and resumes stopped downloads when appropriate.
+- **Persistent registry:** Stores torrent states and file inventories in `managed-torrents.json`, without requiring an external database.
+- **Automatic cleanup:** Removes expired completed downloads after 72 hours without activity, while protecting active playback.
+- **qBittorrent configuration:** Prepares WebUI credentials before startup and verifies the required settings through the qBittorrent API.
+- **Separate environments:** Supports development and production configurations through environment files.
+- **Docker-based deployment:** Uses the same Docker Compose configuration for Windows development and Debian production environments.
 
-## How It Works
+## How it works
 
-1. Stremio Preloader retrieves available streams from Torrentio.
-2. Available streams are processed and sorted.
-3. When a user requests a download, the torrent is added to qBittorrent.
-4. qBittorrent handles the download and reports its progress.
-5. Once the torrent is complete and the local file is available, Stremio Preloader serves it from local storage.
+Stremio Preloader sits between Stremio, Torrentio, qBittorrent, and the local filesystem.
 
-The main idea is simple: **download on the server, play locally.**
+Torrentio discovers available streams. Stremio Preloader manages the preload workflow, while qBittorrent handles the actual downloads. Once a torrent is complete, the application records the required metadata and serves the file directly from disk.
 
-## Architecture
+### Architecture
 
-```text
-                 Stremio
-                    |
-                    v
-             Stremio Preloader
-                    |
-          +---------+---------+
-          |                   |
-          v                   v
-       Torrentio          qBittorrent
-          |                   |
-          v                   v
-     Stream Sources      Torrent Download
-                              |
-                              v
-                       Shared Storage
-                              |
-                              v
-                       Local Playback
-                              |
-                              v
-                         Stremio TV
+```mermaid
+flowchart TB
+    ST["Stremio"]
+
+    subgraph DOCKER["Docker · Stremio Preloader"]
+        APP["Stremio Preloader<br/>Node.js · Express · Port 7000"]
+        QBIT["qBittorrent<br/>WebUI · Port 7001"]
+        REG[("Persistent Registry<br/>managed-torrents.json")]
+        MEDIA[("Downloaded Media")]
+        
+        APP <-->|"Web API"| QBIT
+        APP <-->|"Read / Write"| REG
+        QBIT -->|"Downloads"| MEDIA
+        APP -->|"Local playback"| MEDIA
+    end
+
+    TOR["Torrentio"]
+
+    ST <-->|"Manifest · Streams · Playback"| APP
+    APP <-->|"Stream discovery"| TOR
 ```
+
+### Main components
+
+| Component | Responsibility |
+|---|---|
+| Stremio | Client application for browsing and playback. |
+| Torrentio | Discovers available streams. |
+| Stremio Preloader | Add-on, preload orchestration, registry, and local playback proxy. |
+| qBittorrent | Torrent download engine and source of truth while downloads are in progress. |
+| Filesystem | Stores completed media files and serves local playback. |
+| `managed-torrents.json` | Persistent torrent state and file inventory. |
+
+## Torrent lifecycle
+
+Each managed torrent follows one of four states:
+
+| Internal state | Stremio status |
+|---|---|
+| `pending` | `[PENDIENTE]` |
+| `downloading` | `[EN DESCARGA - ETA]` |
+| `ready` | `[LISTO]` |
+| `error` | `[ERROR]` |
+
+A torrent is considered complete only when qBittorrent confirms both conditions:
+
+- `progress >= 1`
+- `amount_left === 0`
+
+The application then collects the actual torrent metadata and file inventory, validates file paths, and persists the information required for local playback.
+
+### READY means local playback
+
+Once a torrent reaches `READY`, qBittorrent is no longer queried for that torrent.
+
+Playback, stream status, and cleanup rely on the persistent registry and filesystem. This keeps completed content independent of qBittorrent's runtime state.
+
+If a READY file is unavailable, the application reports an error rather than silently falling back to an Internet stream or restarting the download.
+
+## Local playback
+
+Completed files are served directly from the filesystem.
+
+The playback implementation includes:
+
+- File selection using the original qBittorrent file index.
+- Path validation to prevent access outside the configured downloads directory.
+- HTTP Range support for seeking and partial content requests.
+- An explicit `HEAD` route that returns file metadata without opening a video read stream.
+- Active playback tracking to prevent cleanup from deleting files currently in use.
+
+### READY playback cache
+
+The application maintains an in-memory cache of READY torrent metadata.
+
+The cache:
+
+- Stores only the metadata and file inventory for the requested torrent.
+- Does not cache video bytes or the complete JSON registry.
+- Uses a 60-second TTL for deferred activity timestamp persistence.
+- Uses the existing write queue and temporary-file-plus-rename process when persisting changes.
+
+The media file is still checked on each request, and each GET request opens a filesystem stream. The cache reduces repeated registry access; it is not a video cache.
+
+## Automatic cleanup
+
+Completed downloads expire after **72 hours without activity**.
+
+Cleanup runs automatically:
+
+- At application startup.
+- Every 15 minutes thereafter.
+
+Before removing content, the cleanup process checks active playback entries. Incomplete downloads and files currently being played are protected.
+
+Cleanup uses the persistent registry and filesystem for READY content. It does not query qBittorrent for completed torrents.
+
+## Technology stack
+
+- Node.js
+- Express
+- Docker and Docker Compose
+- qBittorrent
+- Torrentio
+- JSON-based persistent registry
+- Linux filesystem and HTTP streaming
+
+No external database is required.
 
 ## Requirements
 
 - Docker Engine or Docker Desktop.
 - Docker Compose.
-- A Stremio account and compatible client.
-- Network access between your Stremio device and the server.
-- Sufficient storage for downloaded content.
+- A configured host directory for persistent application and media data.
+- A valid qBittorrent administrator password.
+- Network access to the required services and stream provider.
 
-## Installation
+Development is intended for Windows with Docker Desktop. Production is intended for Debian.
 
-*Installation instructions are being finalized.*
+## Installation and configuration
 
-The intended installation process is designed to require minimal manual configuration:
+The project uses one shared `docker-compose.yml` for both environments.
 
-1. Clone this repository.
-2. Configure the environment variables.
-3. Start the Docker services.
-4. Install the Stremio Preloader addon.
+Environment-specific values are supplied through separate files:
+
+- `.env.dev`
+- `.env.prod`
+
+The repository includes `.env.example` with example values and placeholders.
+
+### 1. Clone the repository
 
 ```bash
-# DEV
-docker compose --env-file .env.dev up -d
-
-# PROD
-docker compose --env-file .env.prod up -d
+git clone https://github.com/ndbernardi/stremio-preloader.git
+cd stremio-preloader
 ```
 
-Detailed setup instructions and environment configuration will be documented before the first stable release.
+### 2. Create an environment file
 
-## Configuration
+For development:
 
-Stremio Preloader uses environment variables to configure its services.
+**Windows PowerShell**
 
-The configuration includes:
+```powershell
+Copy-Item .env.example .env.dev
+```
 
-| Variable | Description |
+**Linux**
+
+```bash
+cp .env.example .env.dev
+```
+
+Edit the selected environment file and configure the required values.
+
+For production, create and configure `.env.prod` separately.
+
+Do not commit environment files or expose passwords in version control.
+
+### 3. Start the application
+
+Development:
+
+```bash
+docker compose --env-file .env.dev up -d --build
+```
+
+Production:
+
+```bash
+docker compose --env-file .env.prod up -d --build
+```
+
+The Compose configuration uses `DATA_PATH` as the host storage root and mounts the required directories for:
+
+- Torrent downloads.
+- qBittorrent configuration.
+- Application registry data.
+
+The same internal container paths are used across environments, while host paths remain configurable.
+
+### 4. Verify the services
+
+The application exposes:
+
+| Endpoint | Purpose |
 |---|---|
-| `PORT` | Add-on HTTP port (default `7000`; Compose publishes the same host and container port) |
-| `HOST_IP` | Server LAN address |
-| `QBIT_PORT` | qBittorrent WebUI port (DEV default `7001`) |
-| `QBIT_ADMIN_PASS` | qBittorrent WebUI password for the fixed `admin` user |
-| `QBIT_TORRENTING_PORT` | qBittorrent peer port for TCP/UDP (default `61205`) |
-| `DATA_PATH` | Common host root for persistent data |
-| `CLEANUP_HOURS` | Completed download retention period |
+| `/health` | Application health check. |
+| `/qbittorrent` | qBittorrent API connectivity check. |
 
-Sensitive values should be stored in `.env.dev` or `.env.prod`; these files must never be committed to the repository. The selected file supplies Compose interpolation values, which the Compose configuration passes into the proxy container.
+The qBittorrent service starts after the proxy health check succeeds. Its configuration job retries API connectivity while qBittorrent initializes.
 
-The shared Torrentio base endpoint is configured as `torrentio.url` in `app.properties`.
+## Configuration reference
 
-The add-on identity is configured in environment-specific properties files. `NODE_ENV=dev` or `development` selects `app.dev.properties` (`com.dbcraft.stremio-preloader.dev`, `[DEV] Stremio Preloader`). `NODE_ENV=prod` or `production` selects `app.prod.properties` (`com.dbcraft.stremio-preloader`, `Stremio Preloader`). The environment discovery service normalizes the runtime value to `development` or `production` for Express. Other `NODE_ENV` values are used directly as the properties filename suffix.
+The following are the main environment settings used by the deployment:
 
-## Storage
+| Variable | Purpose |
+|---|---|
+| `NODE_ENV` | Selects the environment-specific application properties. |
+| `PORT` | Application HTTP port. Default: `7000`. |
+| `HOST_IP` | Host address used when constructing playback URLs. |
+| `DATA_PATH` | Host directory used for persistent application and torrent data. |
+| `QBIT_PORT` | qBittorrent WebUI port. Example default: `7001`. |
+| `QBIT_TORRENTING_PORT` | qBittorrent peer port for TCP and UDP. Example default: `61205`. |
+| `QBIT_ADMIN_PASS` | qBittorrent WebUI administrator password. |
 
-The application and qBittorrent share a download directory. The internal container path is configured by `downloads.path` in `app.properties`; `DATA_PATH` sets their common host data root. The single Compose file mounts `torrents`, `qbit-config`, and `data` subdirectories for both environments.
+The qBittorrent WebUI username is configured as `admin`.
 
-This allows the application to serve completed files without copying or moving them between containers.
+Shared application settings, including the internal downloads path and Torrentio endpoint, are defined in `app.properties`.
 
-Application metadata is persisted using local JSON files. No external database is required.
+Environment-specific add-on identity is defined in:
 
-## Technology Stack
+- `app.dev.properties`
+- `app.prod.properties`
 
-- Node.js
-- Express
-- Docker
-- Docker Compose
-- qBittorrent
-- Torrentio
+Development uses a separate add-on ID suffix and `[DEV]` name prefix. Production uses the base add-on identity.
 
-## Project Status
+## qBittorrent automation
 
-**Under active development.**
+Stremio Preloader includes an automated qBittorrent configuration job.
 
-The core workflow has been successfully tested with real-world playback on a Smart TV, including large 4K HDR content.
+At startup, it prepares the persistent qBittorrent WebUI configuration with the configured administrator username and password hash before qBittorrent starts.
 
-The project is currently undergoing architectural improvements, automated testing, and installation simplification before its first stable release.
+After qBittorrent becomes available, the job:
 
-## Roadmap
+1. Authenticates through the qBittorrent Web API.
+2. Checks the configured username and download path.
+3. Applies the required preferences when they differ.
+4. Verifies the resulting configuration.
 
-- [ ] Refactor controllers and services into focused modules.
-- [ ] Improve automated test coverage.
-- [ ] Automate qBittorrent initial configuration.
-- [ ] Simplify installation and environment setup.
-- [ ] Improve error handling and diagnostics.
-- [ ] Complete Windows and Linux deployment documentation.
-- [ ] Publish the first stable release.
+The job runs during application startup and is scheduled to run weekly.
 
-## Contributing
+The configuration uses the persistent qBittorrent volume, so settings survive container recreation.
 
-Contributions, suggestions, and bug reports are welcome.
+## Project status
 
-Please open an issue before submitting major architectural changes.
+A stable version has been prepared, with the main application workflow and Docker deployment configuration implemented.
+
+The current verification status is:
+
+- Development Compose configuration and startup manually verified.
+- Application health and qBittorrent API connectivity verified in DEV.
+- qBittorrent credential preparation and password update manually verified in DEV.
+- READY playback, HEAD requests, and deferred registry timestamp persistence manually checked in DEV.
+- Production qBittorrent startup authentication observed in user-provided logs.
+- Full production playback with this version has not yet been verified.
+- No automated test suite is currently configured.
+
+Manual verification is limited to the environments, files, and playback scenarios tested. It should not be interpreted as proof of behavior under every client, file, or concurrency condition.
+
+## Remaining work
+
+The main areas for further validation and improvement are:
+
+- Add automated tests for playback, HEAD, Range, cleanup, ETA formatting, concurrency, and qBittorrent configuration.
+- Improve playback observability by logging HTTP method, Range headers, bytes served, and request duration.
+- Investigate the previously observed `ENOENT` involving `managed-torrents.json`; its cause and resolution remain unconfirmed.
+- Evaluate further separation of the Stremio controller's coordination logic as needed.
+
+These items reflect known verification gaps and observations, not confirmed defects.
+
+## Security
+
+- Keep credentials in local environment files or deployment secrets.
+- Never commit `.env` files.
+- Do not hardcode passwords or tokens in source code.
+- Avoid exposing credentials in logs.
+- Apply filesystem permissions only to the specific directories that require them.
+- Do not use broad permission changes such as `chmod 777`.
 
 ## License
 
-License to be determined before the first public release.
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+
+## Disclaimer
+
+Stremio Preloader is a self-hosted software project. It does not host, provide, or distribute media content.
+
+Users are responsible for ensuring that their use of external providers, torrents, and downloaded content complies with applicable laws and the terms of the services they use.
