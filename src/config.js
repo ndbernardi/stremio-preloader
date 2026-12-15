@@ -16,6 +16,11 @@ const dataDir = process.env.DATA_DIR || '/app/data';
 module.exports = {
   port: parseInt(process.env.PORT, 10) || 7000,
 
+  addon: {
+    id: process.env.ADDON_ID || 'com.dbcraft.stremio-preloader',
+    name: process.env.ADDON_NAME || 'Stremio Preloader',
+  },
+
   hostIp,
 
   qbit: {

@@ -16,15 +16,7 @@ const downloadLocks = new Map();
 // --------------------------------------------------
 
 function manifest(req, res) {
-  res.json({
-    id: 'com.dbcraft.stremio-preloader',
-    version: '1.0.0',
-    name: 'Stremio Preloader',
-    description: 'Torrentio streams with local torrent preloading',
-    resources: ['stream'],
-    types: ['movie', 'series'],
-    idPrefixes: ['tt'],
-  });
+  res.json(stremioService.getManifest());
 }
 
 // --------------------------------------------------
@@ -630,14 +622,14 @@ function getContentType(filename) {
   return types[extension] || 'application/octet-stream';
 }
 
-async function serveLocalFile(req, res, filePath, file) {
-  let stats;
-
-  try {
-    stats = await fsPromises.stat(filePath);
-  } catch (error) {
-    console.error('[Stremio] File access failed:', error.message);
-    return res.status(404).send('Local video file is unavailable');
+async function serveLocalFile(req, res, filePath, file, stats = null) {
+  if (!stats) {
+    try {
+      stats = await fsPromises.stat(filePath);
+    } catch (error) {
+      console.error('[Stremio] File access failed:', error.message);
+      return res.status(404).send('Local video file is unavailable');
+    }
   }
 
   // qBittorrent ya confirmó la finalización al generar READY.
@@ -945,7 +937,7 @@ async function play(req, res) {
 
       console.log(`[Stremio] Serving READY local file: ${file.name}`);
 
-      return serveLocalFile(req, res, filePath, file);
+      return serveLocalFile(req, res, filePath, file, stats);
     }
 
     if (entry?.status === 'error') {
@@ -1022,7 +1014,7 @@ async function play(req, res) {
 
       console.log(`[Stremio] Serving newly READY local file: ${file.name}`);
 
-      return serveLocalFile(req, res, filePath, file);
+      return serveLocalFile(req, res, filePath, file, stats);
     }
 
     await startDownload(stream);

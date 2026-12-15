@@ -1,5 +1,18 @@
 const qbit = require('../repositories/qbittorrent.repository');
 const torrentio = require('../repositories/torrentio.repository');
+const config = require('../config');
+
+function getManifest() {
+  return {
+    id: config.addon.id,
+    version: '1.0.0',
+    name: config.addon.name,
+    description: 'Torrentio streams with local torrent preloading',
+    resources: ['stream'],
+    types: ['movie', 'series'],
+    idPrefixes: ['tt'],
+  };
+}
 
 async function getStreams(type, id) {
   return torrentio.getStreams(type, id);
@@ -52,6 +65,7 @@ async function getTorrentFiles(hash) {
 }
 
 module.exports = {
+  getManifest,
   getStreams,
   getTorrentsForStreams,
   findTorrentByHash,
