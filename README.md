@@ -75,7 +75,11 @@ The intended installation process is designed to require minimal manual configur
 4. Install the Stremio Preloader addon.
 
 ```bash
-docker compose up -d
+# DEV
+docker compose --env-file .env.dev up -d
+
+# PROD
+docker compose --env-file .env.prod up -d
 ```
 
 Detailed setup instructions and environment configuration will be documented before the first stable release.
@@ -96,15 +100,15 @@ The configuration includes:
 | `DATA_PATH` | Common host root for persistent data |
 | `CLEANUP_HOURS` | Completed download retention period |
 
-Sensitive values should be stored in a local `.env` file and must never be committed to the repository.
+Sensitive values should be stored in `.env.dev` or `.env.prod`; these files must never be committed to the repository. The selected file supplies Compose interpolation values, which the Compose configuration passes into the proxy container.
 
 The shared Torrentio base endpoint is configured as `torrentio.url` in `app.properties`.
 
-The add-on identity is configured in environment-specific properties files. Set `NODE_ENV=dev` to select `app.dev.properties` (`com.dbcraft.stremio-preloader.dev`, `[DEV] Stremio Preloader`) or `NODE_ENV=prod` to select `app.prod.properties` (`com.dbcraft.stremio-preloader`, `Stremio Preloader`). The environment discovery service normalizes these values to `development` and `production` for Express. Other `NODE_ENV` values are used directly as the properties filename suffix.
+The add-on identity is configured in environment-specific properties files. `NODE_ENV=dev` or `development` selects `app.dev.properties` (`com.dbcraft.stremio-preloader.dev`, `[DEV] Stremio Preloader`). `NODE_ENV=prod` or `production` selects `app.prod.properties` (`com.dbcraft.stremio-preloader`, `Stremio Preloader`). The environment discovery service normalizes the runtime value to `development` or `production` for Express. Other `NODE_ENV` values are used directly as the properties filename suffix.
 
 ## Storage
 
-The application and qBittorrent share a download directory. The internal container path is configured by `downloads.path` in `app.properties`; `DATA_PATH` sets their common host data root. Compose mounts its `torrents` and `qbit-config` subdirectories for both environments. DEV stores registry data under `app`; PROD preserves its existing `data` directory.
+The application and qBittorrent share a download directory. The internal container path is configured by `downloads.path` in `app.properties`; `DATA_PATH` sets their common host data root. The single Compose file mounts `torrents`, `qbit-config`, and `data` subdirectories for both environments.
 
 This allows the application to serve completed files without copying or moving them between containers.
 

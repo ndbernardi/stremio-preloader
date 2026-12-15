@@ -362,7 +362,7 @@ Environment files:
 
 Never hardcode secrets in code or versioned files.
 
-On Windows DEV, start Docker Compose using the appropriate environment file.
+Use the shared `docker-compose.yml` for DEV and PROD, passing the corresponding environment file to Compose (for example, `docker compose --env-file .env.dev up -d`). The Compose file explicitly maps the required values into the proxy container.
 
 ## 12. Security and permissions
 

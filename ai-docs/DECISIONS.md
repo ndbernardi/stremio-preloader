@@ -42,7 +42,11 @@ The bundled qBittorrent service uses the fixed WebUI username `admin`. Its WebUI
 
 ### Host data uses one environment root
 
-DEV and PROD define one `DATA_PATH` in their environment files. Compose mounts its `torrents` and `qbit-config` subdirectories into the services. DEV keeps registry files in `app`; PROD keeps them in its existing `data` subdirectory.
+DEV and PROD define one `DATA_PATH` in their environment files. The shared Compose file mounts its `torrents`, `qbit-config`, and `data` subdirectories into the services. Both environments use the same host subdirectory for registry files and the same explicit proxy DNS servers (`1.1.1.1` and `8.8.8.8`).
+
+### One Compose file serves DEV and PROD
+
+Use `docker-compose.yml` for both environments and select values with `docker compose --env-file .env.dev` or `docker compose --env-file .env.prod`. Runtime variables are explicitly mapped into the proxy container so the same selected file supplies both Compose interpolation and the API environment.
 
 ## Local playback
 
