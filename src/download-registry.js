@@ -1,4 +1,5 @@
 
+
 const fs = require('fs/promises');
 const path = require('path');
 const config = require('./config');
@@ -97,7 +98,7 @@ function canTransition(currentStatus, nextStatus) {
     return false;
   }
 
-  // Nunca permitimos retroceder.
+  // Nunca permitimos retroceder desde ERROR.
   if (currentStatus === 'error') {
     return false;
   }
@@ -128,7 +129,7 @@ async function markAttempt(hash, details = {}) {
     const now = new Date().toISOString();
 
     if (existing) {
-      // Un registro READY no se modifica desde el flujo de descarga.
+      // Un registro READY o ERROR no se modifica desde el flujo de descarga.
       if (existing.status === 'ready' || existing.status === 'error') {
         return existing;
       }
@@ -181,7 +182,6 @@ async function updateStatus(hash, status, message = null) {
     };
 
     if (status === 'ready') {
-      // READY no necesita un lastMessage redundante.
       delete updated.lastMessage;
       updated.completedAt = existing.completedAt || now;
     } else {
@@ -253,18 +253,21 @@ async function markCompleted(hash, metadata) {
     const registry = await readRegistry();
     const existing = registry[normalizedHash];
 
-    if (!existing || existing.status === 'error') {
-      return existing || null;
+    // No recuperamos automáticamente registros marcados como ERROR.
+    if (existing?.status === 'error') {
+      return existing;
     }
 
     const now = new Date().toISOString();
 
     registry[normalizedHash] = {
-      ...existing,
+      ...(existing || {}),
       status: 'ready',
       torrentName: metadata.torrentName,
       files: metadata.files,
-      completedAt: existing.completedAt || now,
+      lastAttemptAt: existing?.lastAttemptAt || now,
+      lastAccessAt: existing?.lastAccessAt || now,
+      completedAt: existing?.completedAt || now,
       updatedAt: now,
     };
 
