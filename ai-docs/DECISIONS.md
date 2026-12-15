@@ -28,17 +28,25 @@ The READY transition and other state changes continue to be persisted immediatel
 
 `torrentio.repository.js` and `qbittorrent.repository.js` encapsulate external APIs. Controllers delegate these operations to services. `stremio.controller.js` still contains Stremio coordination logic; the extraction is partial.
 
+The shared Torrentio base endpoint is stored as `torrentio.url` in `app.properties`, since it is stable across DEV and PROD rather than environment-specific.
+
 ### DEV and PROD use separate add-on identities
 
-The manifest reads its ID and name from `ADDON_ID` and `ADDON_NAME`. `.env.dev` defines a distinct DEV ID; the code fallback is the production ID. Real environment files are kept out of version control.
+The manifest identity is stored in environment-specific properties files. `environment-discover.service.js` maps configured `NODE_ENV=dev`/`prod` to the matching properties filename suffix and normalizes the runtime value to `development`/`production` for Express. Other valid values pass through directly. DEV uses `com.dbcraft.stremio-preloader.dev` and `[DEV] Stremio Preloader`. PROD uses `com.dbcraft.stremio-preloader` and `Stremio Preloader`.
 
 ### qBittorrent configuration is prepared by the API at startup
 
-The API startup job prepares qBittorrent's persisted WebUI username and password hash from environment values before the qBittorrent service starts. The job uses `qbittorrent.repository.js` to check API access and to apply/verify the configured username and download path. It runs at API startup and is scheduled weekly. DEV and PROD Compose order qBittorrent after the proxy healthcheck so the shared config volume is prepared first.
+The API startup job prepares qBittorrent's persisted WebUI username and password hash from environment values before the qBittorrent service starts. The job uses `qbittorrent.repository.js` to check API access and to apply/verify the fixed `admin` username and configured download path. It runs at API startup and is scheduled weekly. DEV and PROD Compose order qBittorrent after the proxy healthcheck so the shared config volume is prepared first.
+
+The bundled qBittorrent service uses the fixed WebUI username `admin`. Its WebUI port and TCP/UDP torrenting port are configurable through `QBIT_PORT` and `QBIT_TORRENTING_PORT`; the admin password is supplied through `QBIT_ADMIN_PASS`. The repository URL is assembled from the fixed Compose service hostname and `QBIT_PORT`.
+
+### Host data uses one environment root
+
+DEV and PROD define one `DATA_PATH` in their environment files. Compose mounts its `torrents` and `qbit-config` subdirectories into the services. DEV keeps registry files in `app`; PROD keeps them in its existing `data` subdirectory.
 
 ## Local playback
 
-- The served file is selected using qBittorrent's original file index and validated to remain under `DOWNLOAD_DIR`.
+- The served file is selected using qBittorrent's original file index and validated to remain under the internal downloads path configured in `app.properties`.
 - `HEAD /play` is explicitly routed and, for READY content, returns HTTP metadata without opening a video read stream.
 - GET supports HTTP Range and serves content from the filesystem through a stream.
 - Active playback is tracked in memory so cleanup can skip those torrents.
@@ -49,7 +57,6 @@ The API startup job prepares qBittorrent's persisted WebUI username and password
 - The same `main` test logged `ENOENT` while opening `/app/data/managed-torrents.json`. It has not been established whether the cache change eliminates that condition.
 - The code performs one `fs.stat()` check per READY request; GET opens a stream to serve the request. Their cost has not been measured.
 - There is no automated coverage for playback, HEAD, Range, concurrency, or cleanup.
-- Compose configures torrenting port `61205`, while `AGENTS.md` specifies `7002`.
 - `.env.prod` is ignored and is not present in the checkout, so production values cannot be verified here.
 
 These observations remain open and do not prescribe changes.

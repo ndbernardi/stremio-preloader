@@ -17,7 +17,7 @@ let loginPromise = null;
 
 async function authenticate() {
   if (!config.qbit.pass) {
-    throw new Error('QBIT_PASS is not configured');
+    throw new Error('QBIT_ADMIN_PASS is not configured');
   }
 
   if (sessionCookie) return true;

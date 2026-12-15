@@ -17,39 +17,27 @@ const QBIT_CONFIG_TIMEZONE = 'America/Argentina/Buenos_Aires';
 let activeJobPromise = null;
 
 function readRequiredEnvironment() {
-  const qbitUrl = process.env.QBIT_URL?.trim();
-  if (!qbitUrl) {
-    throw new Error('QBIT_URL is required to configure qBittorrent.');
+  const qbitPort = process.env.QBIT_PORT?.trim();
+  if (!qbitPort) {
+    throw new Error('QBIT_PORT is required to configure qBittorrent.');
   }
 
-  let parsedUrl;
-  try {
-    parsedUrl = new URL(qbitUrl);
-  } catch {
-    throw new Error('QBIT_URL must be a valid HTTP or HTTPS URL.');
+  if (!/^\d+$/.test(qbitPort) || Number(qbitPort) < 1 || Number(qbitPort) > 65535) {
+    throw new Error('QBIT_PORT must be an integer between 1 and 65535.');
   }
 
-  if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-    throw new Error('QBIT_URL must use HTTP or HTTPS.');
-  }
-
-  // Load existing project configuration only after checking QBIT_URL so this
-  // job never silently uses config.js's fallback URL.
+  // The service hostname is fixed by Compose; only its WebUI port is configurable.
   const config = require('../src/config');
-  const username = config.qbit.user?.trim();
+  const username = config.qbit.user;
   const password = config.qbit.pass;
   const downloadPath = config.paths.torrents?.trim();
 
-  if (!username) {
-    throw new Error('QBIT_USER is required to configure qBittorrent.');
-  }
-
   if (!password) {
-    throw new Error('QBIT_PASS is required to configure qBittorrent.');
+    throw new Error('QBIT_ADMIN_PASS is required to configure qBittorrent.');
   }
 
   if (!downloadPath) {
-    throw new Error('DOWNLOAD_DIR is required to configure qBittorrent.');
+    throw new Error('downloads.path is required in app.properties to configure qBittorrent.');
   }
 
   return { username, password, downloadPath };
@@ -184,7 +172,7 @@ async function applyQbitPreferences() {
     } catch (error) {
       if (isAuthenticationFailure(error)) {
         throw new Error(
-          'qBittorrent is reachable but rejected QBIT_USER/QBIT_PASS. ' +
+          'qBittorrent is reachable but rejected the configured admin credentials. ' +
           'Prepare qBittorrent.conf before starting its container.'
         );
       }

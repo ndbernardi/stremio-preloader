@@ -88,20 +88,23 @@ The configuration includes:
 
 | Variable | Description |
 |---|---|
-| `PORT` | Addon HTTP port |
+| `PORT` | Add-on HTTP port (default `7000`; Compose publishes the same host and container port) |
 | `HOST_IP` | Server LAN address |
-| `QBIT_URL` | qBittorrent WebUI API address |
-| `QBIT_USER` | qBittorrent username |
-| `QBIT_PASS` | qBittorrent password |
-| `TORRENTIO_URL` | Torrentio base URL |
-| `DOWNLOAD_DIR` | Download directory inside Docker |
+| `QBIT_PORT` | qBittorrent WebUI port (DEV default `7001`) |
+| `QBIT_ADMIN_PASS` | qBittorrent WebUI password for the fixed `admin` user |
+| `QBIT_TORRENTING_PORT` | qBittorrent peer port for TCP/UDP (default `61205`) |
+| `DATA_PATH` | Common host root for persistent data |
 | `CLEANUP_HOURS` | Completed download retention period |
 
 Sensitive values should be stored in a local `.env` file and must never be committed to the repository.
 
+The shared Torrentio base endpoint is configured as `torrentio.url` in `app.properties`.
+
+The add-on identity is configured in environment-specific properties files. Set `NODE_ENV=dev` to select `app.dev.properties` (`com.dbcraft.stremio-preloader.dev`, `[DEV] Stremio Preloader`) or `NODE_ENV=prod` to select `app.prod.properties` (`com.dbcraft.stremio-preloader`, `Stremio Preloader`). The environment discovery service normalizes these values to `development` and `production` for Express. Other `NODE_ENV` values are used directly as the properties filename suffix.
+
 ## Storage
 
-The application and qBittorrent share a download directory.
+The application and qBittorrent share a download directory. The internal container path is configured by `downloads.path` in `app.properties`; `DATA_PATH` sets their common host data root. Compose mounts its `torrents` and `qbit-config` subdirectories for both environments. DEV stores registry data under `app`; PROD preserves its existing `data` directory.
 
 This allows the application to serve completed files without copying or moving them between containers.
 

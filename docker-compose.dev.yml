@@ -11,15 +11,15 @@ services:
       PUID: 1000
       PGID: 1000
       TZ: America/Argentina/Buenos_Aires
-      WEBUI_PORT: 7001
-      TORRENTING_PORT: 61205
+      WEBUI_PORT: "${QBIT_PORT:?QBIT_PORT is required}"
+      TORRENTING_PORT: "${QBIT_TORRENTING_PORT:?QBIT_TORRENTING_PORT is required}"
     volumes:
-      - ${QBIT_CONFIG_PATH}:/config
-      - ${TORRENTS_HOST_PATH}:/downloads/torrents
+      - ${DATA_PATH}/qbit-config:/config
+      - ${DATA_PATH}/torrents:/downloads/torrents
     ports:
-      - "7001:7001"
-      - "61205:61205/tcp"
-      - "61205:61205/udp"
+      - "${QBIT_PORT:?QBIT_PORT is required}:${QBIT_PORT:?QBIT_PORT is required}"
+      - "${QBIT_TORRENTING_PORT:?QBIT_TORRENTING_PORT is required}:${QBIT_TORRENTING_PORT:?QBIT_TORRENTING_PORT is required}/tcp"
+      - "${QBIT_TORRENTING_PORT:?QBIT_TORRENTING_PORT is required}:${QBIT_TORRENTING_PORT:?QBIT_TORRENTING_PORT is required}/udp"
     restart: unless-stopped
 
   stremio-proxy:
@@ -28,17 +28,17 @@ services:
       dockerfile: Dockerfile
     container_name: stremio-proxy
     volumes:
-      - ${TORRENTS_HOST_PATH}:/downloads/torrents
-      - ${APP_DATA_PATH}:/app/data
-      - ${QBIT_CONFIG_PATH}:/qbit-config
+      - ${DATA_PATH}/torrents:/downloads/torrents
+      - ${DATA_PATH}/app:/app/data
+      - ${DATA_PATH}/qbit-config:/qbit-config
     ports:
-      - "7000:7000"
+      - "${PORT:?PORT is required}:${PORT:?PORT is required}"
     env_file:
       - .env.dev
     environment:
       QBIT_CONFIG_FILE: /qbit-config/qBittorrent/qBittorrent.conf
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 5s
       timeout: 3s
       retries: 12

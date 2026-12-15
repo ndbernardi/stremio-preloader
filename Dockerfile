@@ -3,6 +3,8 @@ FROM node:20-alpine
 WORKDIR /app
 
 COPY package*.json ./
+COPY app.properties ./app.properties
+COPY app.*.properties ./
 
 RUN npm install --omit=dev
 

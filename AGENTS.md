@@ -335,15 +335,15 @@ Production runs on Debian.
 
 Do not assume host storage paths.
 
-Configuration must come from environment variables.
+Environment-specific runtime values, secrets, and host storage paths must come from environment variables. Shared fixed paths and service endpoints belong in `app.properties`; environment-specific add-on identity belongs in `app.dev.properties` and `app.prod.properties`, selected by `NODE_ENV`.
 
 Agreed ports:
 
 | Service | Port |
 |---|---:|
-| Stremio Preloader | 7000 |
-| qBittorrent WebUI | 7001 |
-| qBittorrent torrenting | 7002 |
+| Stremio Preloader | `PORT` (default: 7000) |
+| qBittorrent WebUI | `QBIT_PORT` (DEV default: 7001) |
+| qBittorrent torrenting TCP/UDP | `QBIT_TORRENTING_PORT` (default: 61205) |
 
 qBittorrent image:
 

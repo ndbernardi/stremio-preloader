@@ -1,6 +1,6 @@
+const config = require('./config');
 const express = require('express');
 const cors = require('cors');
-const config = require('./config');
 const qbit = require('./repositories/qbittorrent.repository');
 const cleanup = require('./cleanup');
 const qbitConfigJob = require('../jobs/qbitconfig.job');

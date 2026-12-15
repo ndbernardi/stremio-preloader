@@ -8,13 +8,13 @@ This document describes the structure and flows present in the current branch. I
 
 ### Express application
 
-`src/index.js` configures Express, CORS, middleware, routes, and cleanup startup. Before opening the HTTP listener, it calls `jobs/qbitconfig.job.js` to prepare qBittorrent's persisted WebUI credentials. It exposes `/health` for Compose health ordering and `/qbittorrent` for API connectivity checks. After the listener starts, it starts cleanup and the qBittorrent configuration job. Stremio manifest, streams, and playback are routed through `src/routes/stremio.routes.js`; torrent management is routed through `src/routes/torrents.routes.js`.
+`src/index.js` loads `src/config.js` before Express so the environment discovery service can normalize `NODE_ENV` before Express is loaded. It then configures Express, CORS, middleware, routes, and cleanup startup. Before opening the HTTP listener, it calls `jobs/qbitconfig.job.js` to prepare qBittorrent's persisted WebUI credentials. It exposes `/health` for Compose health ordering and `/qbittorrent` for API connectivity checks. After the listener starts, it starts cleanup and the qBittorrent configuration job. Stremio manifest, streams, and playback are routed through `src/routes/stremio.routes.js`; torrent management is routed through `src/routes/torrents.routes.js`.
 
 ### qBittorrent configuration job
 
-`jobs/qbitconfig.job.js` reads the configured qBittorrent user, password, URL, and download path. The startup preparation writes the username and a qBittorrent-compatible password hash into the config file on the shared persistent config volume before qBittorrent starts. The asynchronous job then verifies API access through `qbittorrent.repository.js`, compares the username and download path, and applies/ verifies preferences through that repository when needed. It runs once at API startup and is scheduled weekly with `node-cron`.
+`jobs/qbitconfig.job.js` uses the fixed Compose hostname `qbittorrent`, the required `QBIT_PORT`, the fixed WebUI user `admin`, `QBIT_ADMIN_PASS`, and the internal download path. Startup preparation writes the fixed username and a qBittorrent-compatible password hash into the config file on the shared persistent config volume before qBittorrent starts. The asynchronous job verifies API access through `qbittorrent.repository.js`, compares the username and download path, and applies/verifies preferences through that repository when needed. It runs once at API startup and is scheduled weekly with `node-cron`.
 
-In DEV and PROD Compose, `qbittorrent` depends on the proxy healthcheck. The proxy can become healthy after its config-file preparation and HTTP startup; qBittorrent then starts, and the job retries API connectivity during its initial run. Both Compose files mount the qBittorrent config volume into the proxy at `/qbit-config` and set the configuration file path to `/qbit-config/qBittorrent/qBittorrent.conf`. PROD also retains its DNS server settings.
+In DEV and PROD Compose, `qbittorrent` depends on the proxy healthcheck. The proxy can become healthy after its config-file preparation and HTTP startup; qBittorrent then starts, and the job retries API connectivity during its initial run. Both Compose files derive host mounts from `DATA_PATH`: `torrents` and `qbit-config` are shared by the services. DEV mounts registry data from the `app` subdirectory; PROD preserves its existing `data` subdirectory. Both mount the qBittorrent config into the proxy at `/qbit-config` and set its file path to `/qbit-config/qBittorrent/qBittorrent.conf`. PROD also retains its DNS server settings.
 
 ### Controllers
 
@@ -40,7 +40,7 @@ Torrentio discovers streams. qBittorrent reports download status and provides th
 
 - `src/download-registry.js` manages `managed-torrents.json` under `DATA_DIR`.
 - `src/playback-registry.js` keeps an in-memory count of active playback requests by infoHash.
-- Media is stored under `DOWNLOAD_DIR`; the application and qBittorrent share the volume configured in Docker Compose.
+- `app.properties` defines the internal download path as `downloads.path` and the shared Torrentio endpoint as `torrentio.url`. `app.dev.properties` and `app.prod.properties` hold each environment's add-on identity and are selected by `NODE_ENV`. The application and qBittorrent share the `DATA_PATH/torrents` host directory mounted at the download path by Docker Compose.
 - No external database is used.
 
 ## Main modules
@@ -49,10 +49,11 @@ Torrentio discovers streams. qBittorrent reports download status and provides th
 |---|---|
 | `src/index.js` | Configures Express, routes, and cleanup; exposes qBittorrent health. |
 | `jobs/qbitconfig.job.js` | Prepares persisted qBittorrent WebUI credentials before API startup completes, applies/verifies API preferences through the repository at startup, and schedules weekly runs. |
-| `src/config.js` | Loads dotenv, validates `HOST_IP`, and defines add-on, integration, path, and cleanup configuration. |
+| `src/config.js` | Loads dotenv and shared plus environment-specific properties selected through `environment-discover.service.js`, validates configuration, constructs the fixed internal qBittorrent URL, and defines add-on, integration, path, and cleanup configuration. |
 | `src/controllers/stremio.controller.js` | HTTP contract and coordination for streams, preloading, READY, and playback. |
 | `src/controllers/torrents.controller.js` | Torrent-management HTTP contract. |
 | `src/services/stremio.service.js` | Manifest, Torrentio/qBittorrent coordination, and torrent lookup rules for streams. |
+| `src/services/environment-discover.service.js` | Resolves the properties filename suffix and normalizes `NODE_ENV=dev`/`prod` to `development`/`production` for Express; other valid environment names pass through. |
 | `src/services/torrents.service.js` | Validation and coordination of torrent operations. |
 | `src/repositories/torrentio.repository.js` | Torrentio HTTP client. |
 | `src/repositories/qbittorrent.repository.js` | qBittorrent Web API client. |
@@ -85,7 +86,7 @@ Registry writes are serialized through `writeQueue`. `saveRegistry()` serializes
 4. A cached READY entry contains only that torrent's metadata, including its inventory. It does not contain video bytes or the full JSON registry. Each request updates `lastAccessAt` and `updatedAt` in memory.
 5. The TTL is 60 seconds. On expiry, pending activity is merged into the latest registry inside `writeQueue`; only that hash's timestamps are changed if the entry still exists and is still READY. Other writes also preserve cached timestamps. A removed entry or one that is no longer READY is not recreated from the cache.
 6. Persistence still serializes and atomically replaces the complete JSON file because storage is one JSON document. This happens less often than once per request.
-7. READY playback selects the file by its original qBittorrent index, validates that the path stays under `DOWNLOAD_DIR`, and calls `fs.stat()` once per request to prepare the response. HEAD returns headers without opening a video stream. GET uses `fs.createReadStream()` and supports HTTP ranges.
+7. READY playback selects the file by its original qBittorrent index, validates that the path stays under the internal downloads path from `app.properties`, and calls `fs.stat()` once per request to prepare the response. HEAD returns headers without opening a video stream. GET uses `fs.createReadStream()` and supports HTTP ranges.
 8. The READY branch does not query qBittorrent. If the path or file is unavailable, playback returns an error and attempts to persist `error` status.
 
 The cache exists only in memory. If the process exits before the TTL expires, the pending activity timestamp can be lost; READY persistence is not delayed or replaced by the cache.
@@ -96,9 +97,9 @@ Cleanup runs at startup and every 15 minutes thereafter. It reads the persistent
 
 ## Add-on identity and environments
 
-`src/services/stremio.service.js` builds the manifest using `ADDON_ID` and `ADDON_NAME` from `src/config.js`. The code fallback is the production ID. `.env.dev` defines the DEV ID and name; `.env.example` contains placeholders and example values. `.env.dev` and `.env.prod` are local files ignored by Git.
+`src/services/stremio.service.js` builds the manifest using `addon.id` and `addon.name` from `src/config.js`. `environment-discover.service.js` maps configured `NODE_ENV=dev`/`prod` to the matching properties suffix and normalizes the runtime value to `development`/`production` for Express. Other valid values pass through as the properties filename suffix. The config loads `app.<suffix>.properties`. DEV uses `app.dev.properties`, which defines the `.dev` ID suffix and `[DEV]` name prefix. PROD uses `app.prod.properties`, which defines the base ID and name. Shared properties remain in `app.properties`.
 
-`docker-compose.dev.yml` and `docker-compose.prod.yml` define the environments. Both order qBittorrent after the proxy's healthcheck and share qBittorrent's persistent config volume with the proxy. PROD keeps its DNS overrides. The proxy listens on port 7000 by default, and the qBittorrent WebUI uses port 7001. Both Compose files configure torrenting port `61205`; the difference from `AGENTS.md` is recorded in `CURRENT-STATUS.md`.
+`docker-compose.dev.yml` and `docker-compose.prod.yml` define the environments. Both order qBittorrent after the proxy's healthcheck and share qBittorrent's persistent config volume with the proxy. PROD keeps its DNS overrides. `PORT` controls the proxy listener, Compose host/container port mapping, and the port advertised in Stremio playback URLs; its default is 7000. The qBittorrent WebUI and torrenting ports are configurable through `QBIT_PORT` and `QBIT_TORRENTING_PORT`; the example defaults are 7001 and 61205 respectively.
 
 ## Verification scope
 
