@@ -27,7 +27,7 @@ The project aims to prevent buffering interruptions during high-quality playback
 - Registry writes still use the existing write queue and temporary-file-plus-rename flow. READY entries and other state changes are persisted when they occur; only playback activity timestamps are deferred.
 - Automatic cleanup of expired READY content, protected by entries recorded as active in `playback-registry.js`.
 - qBittorrent bootstrap configuration in `jobs/qbitconfig.job.js`: at API startup it writes WebUI credentials into the mounted qBittorrent config before the API becomes healthy; after qBittorrent starts, it uses the qBittorrent repository to verify connectivity and apply the configured username and download path when they differ. It retries weekly after startup.
-- DEV Compose starts the proxy first and starts qBittorrent after the proxy healthcheck succeeds. The proxy and qBittorrent share the configured qBittorrent config volume.
+- DEV and PROD Compose start the proxy first and start qBittorrent after the proxy healthcheck succeeds. The proxy and qBittorrent share the configured qBittorrent config volume. PROD retains its configured DNS servers.
 - Separate DEV and PROD Compose files; `.env.example` contains example values and placeholders.
 
 ## Verification performed

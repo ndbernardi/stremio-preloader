@@ -14,7 +14,7 @@ This document describes the structure and flows present in the current branch. I
 
 `jobs/qbitconfig.job.js` reads the configured qBittorrent user, password, URL, and download path. The startup preparation writes the username and a qBittorrent-compatible password hash into the config file on the shared persistent config volume before qBittorrent starts. The asynchronous job then verifies API access through `qbittorrent.repository.js`, compares the username and download path, and applies/ verifies preferences through that repository when needed. It runs once at API startup and is scheduled weekly with `node-cron`.
 
-In DEV Compose, `qbittorrent` depends on the proxy healthcheck. The proxy can become healthy after its config-file preparation and HTTP startup; qBittorrent then starts, and the job retries API connectivity during its initial run. The job's configuration file path is supplied by Compose as `/qbit-config/qBittorrent/qBittorrent.conf`.
+In DEV and PROD Compose, `qbittorrent` depends on the proxy healthcheck. The proxy can become healthy after its config-file preparation and HTTP startup; qBittorrent then starts, and the job retries API connectivity during its initial run. Both Compose files mount the qBittorrent config volume into the proxy at `/qbit-config` and set the configuration file path to `/qbit-config/qBittorrent/qBittorrent.conf`. PROD also retains its DNS server settings.
 
 ### Controllers
 
@@ -98,7 +98,7 @@ Cleanup runs at startup and every 15 minutes thereafter. It reads the persistent
 
 `src/services/stremio.service.js` builds the manifest using `ADDON_ID` and `ADDON_NAME` from `src/config.js`. The code fallback is the production ID. `.env.dev` defines the DEV ID and name; `.env.example` contains placeholders and example values. `.env.dev` and `.env.prod` are local files ignored by Git.
 
-`docker-compose.dev.yml` and `docker-compose.prod.yml` define the environments. The proxy listens on port 7000 by default, and the qBittorrent WebUI uses port 7001. Both Compose files configure torrenting port `61205`; the difference from `AGENTS.md` is recorded in `CURRENT-STATUS.md`.
+`docker-compose.dev.yml` and `docker-compose.prod.yml` define the environments. Both order qBittorrent after the proxy's healthcheck and share qBittorrent's persistent config volume with the proxy. PROD keeps its DNS overrides. The proxy listens on port 7000 by default, and the qBittorrent WebUI uses port 7001. Both Compose files configure torrenting port `61205`; the difference from `AGENTS.md` is recorded in `CURRENT-STATUS.md`.
 
 ## Verification scope
 

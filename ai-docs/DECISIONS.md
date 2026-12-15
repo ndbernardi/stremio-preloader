@@ -34,7 +34,7 @@ The manifest reads its ID and name from `ADDON_ID` and `ADDON_NAME`. `.env.dev` 
 
 ### qBittorrent configuration is prepared by the API at startup
 
-The API startup job prepares qBittorrent's persisted WebUI username and password hash from environment values before the qBittorrent service starts. The job uses `qbittorrent.repository.js` to check API access and to apply/verify the configured username and download path. It runs at API startup and is scheduled weekly. DEV Compose orders qBittorrent after the proxy healthcheck so the shared config volume is prepared first.
+The API startup job prepares qBittorrent's persisted WebUI username and password hash from environment values before the qBittorrent service starts. The job uses `qbittorrent.repository.js` to check API access and to apply/verify the configured username and download path. It runs at API startup and is scheduled weekly. DEV and PROD Compose order qBittorrent after the proxy healthcheck so the shared config volume is prepared first.
 
 ## Local playback
 
