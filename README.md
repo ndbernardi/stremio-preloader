@@ -255,6 +255,49 @@ The application exposes:
 
 The qBittorrent service starts after the proxy health check succeeds. Its configuration job retries API connectivity while qBittorrent initializes.
 
+### 5. Configure router port forwarding
+
+For optimal torrent connectivity, configure port forwarding on your router.
+
+Forward the qBittorrent peer port to the local IP address of the machine running Docker.
+
+The default port is `61205`, but it can be customized using the `QBIT_TORRENTING_PORT` variable in the selected environment file:
+
+- `.env.dev` for development.
+- `.env.prod` for production.
+
+The port configured on your router must match the value of `QBIT_TORRENTING_PORT`.
+
+Configure both **TCP and UDP** protocols.
+
+Port forwarding is not strictly required for downloading torrents, but it improves incoming peer connectivity and can help increase download availability and performance.
+
+The qBittorrent WebUI port (`QBIT_PORT`) does not need to be exposed to the Internet.
+
+### 6. Install the add-on in Stremio
+
+Once the application is running, install Stremio Preloader in your Stremio client.
+
+Use the following manifest URL:
+
+```text
+http://YOUR_SERVER_IP:7000/stremio/manifest.json
+```
+
+Replace `YOUR_SERVER_IP` with the IP address or hostname of the machine running Stremio Preloader.
+
+To install the add-on:
+
+1. Make sure the server is reachable from the device running Stremio.
+2. Open Stremio.
+3. Navigate to **Add-ons**.
+4. Use the option to install an add-on by URL, if available in your client.
+5. Enter the manifest URL shown above and confirm the installation.
+
+The URL must use an address reachable from the Stremio device. Do not use `localhost` unless Stremio and the server are running on the same machine.
+
+For development and production, use the corresponding server address and application port.
+
 ## Configuration reference
 
 The following are the main environment settings used by the deployment:
