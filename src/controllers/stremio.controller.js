@@ -653,6 +653,11 @@ async function serveLocalFile(req, res, filePath, file) {
   res.setHeader('Content-Type', getContentType(file.name));
   res.setHeader('Cache-Control', 'no-store');
 
+  if (req.method === 'HEAD') {
+    res.setHeader('Content-Length', fileSize);
+    return res.status(200).end();
+  }
+
   const range = req.headers.range;
 
   if (!range) {

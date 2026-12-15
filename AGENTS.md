@@ -6,6 +6,8 @@ Stremio Preloader es un addon y proxy local para Stremio, desarrollado con Node.
 
 Su objetivo es precargar contenido mediante torrents antes de reproducirlo, evitando interrupciones por buffering durante la reproducción, especialmente en archivos 4K de gran tamaño (20–100 GB o más).
 
+El proyecto nació de una frustración concreta: intentar ver una película de alta calidad y sufrir interrupciones constantes mientras el reproductor carga el buffer. La precarga y la reproducción local buscan evitar esa experiencia.
+
 La reproducción de contenido completamente descargado debe realizarse desde el almacenamiento local, sin depender de la velocidad de Internet.
 
 Objetivos principales:
@@ -22,11 +24,17 @@ Objetivos principales:
 
 Antes de realizar cualquier tarea:
 
-1. Leer `AGENTS.md`.
-2. Leer `docs/CURRENT-STATUS.md`, si existe.
-3. Consultar `docs/ARCHITECTURE.md` cuando se trabaje sobre arquitectura.
-4. Consultar `docs/DECISIONS.md` antes de modificar decisiones previamente acordadas.
-5. Inspeccionar los archivos reales involucrados antes de proponer cambios.
+1. Leer estas instrucciones en el `AGENTS.md` de la raíz. Si existe otro `AGENTS.md` en un directorio padre o en un subdirectorio relevante, leer también esas instrucciones.
+2. Leer `ai-docs/CURRENT-STATUS.md` para conocer el estado real y los límites de verificación.
+3. Consultar `ai-docs/ARCHITECTURE.md` al analizar un flujo o responsabilidad del sistema.
+4. Consultar `ai-docs/DECISIONS.md` antes de proponer cambios que puedan afectar decisiones existentes.
+5. Inspeccionar los archivos reales involucrados. El código y el comportamiento observado tienen prioridad sobre una descripción documental que pudiera estar desactualizada.
+
+### Propósito de `ai-docs/`
+
+`ai-docs/` contiene el contexto de referencia escrito para agentes de IA que se incorporen al proyecto. Debe permitir entender el motivo del producto, su estado vigente, su arquitectura y sus decisiones sin reconstruir el contexto desde conversaciones anteriores.
+
+Estos documentos son referencias de conocimiento, no una bitácora. Describen el estado actual y las reglas que siguen vigentes; no deben convertirse en una secuencia cronológica de cambios. Distinguir siempre entre comportamiento implementado, comportamiento observado en runtime y comportamiento verificado mediante pruebas.
 
 ### Autorización obligatoria antes de modificar
 
@@ -402,17 +410,16 @@ No modificar producción automáticamente.
 
 Mantener actualizados estos documentos cuando el usuario autorice cambios de documentación:
 
-- `docs/ARCHITECTURE.md`: arquitectura real del sistema.
-- `docs/DEVELOPMENT.md`: instalación, desarrollo y pruebas.
-- `docs/DECISIONS.md`: decisiones arquitectónicas y motivos.
-- `docs/API.md`: endpoints y contratos.
-- `docs/CURRENT-STATUS.md`: estado real del proyecto.
+- `AGENTS.md`: propósito, restricciones y forma de trabajo para agentes.
+- `ai-docs/CURRENT-STATUS.md`: capacidades actuales, verificación disponible y observaciones abiertas.
+- `ai-docs/ARCHITECTURE.md`: componentes, flujos, contratos y persistencia reales.
+- `ai-docs/DECISIONS.md`: decisiones acordadas y mecanismos que el código refleja claramente.
 
 Al finalizar una tarea autorizada:
 
-1. Actualizar CURRENT-STATUS.md cuando cambie el estado del proyecto.
-2. Registrar decisiones nuevas en DECISIONS.md.
-3. Actualizar la arquitectura si se modificaron responsabilidades o flujos.
+1. Actualizar `ai-docs/CURRENT-STATUS.md` cuando cambie el estado del proyecto, describiendo el estado vigente y su verificación; no agregar una entrada de bitácora.
+2. Registrar decisiones nuevas en `ai-docs/DECISIONS.md` solo cuando hayan sido acordadas o estén claramente reflejadas en la implementación. No elevar observaciones a decisiones.
+3. Actualizar `ai-docs/ARCHITECTURE.md` si cambian responsabilidades, interfaces o flujos.
 4. No declarar una funcionalidad terminada sin haberla verificado.
 
 No inventar información que no esté confirmada por el código o las pruebas.
@@ -432,3 +439,11 @@ Ante un problema, investigar primero los logs y el código real, identificar la 
 **Ninguna modificación está autorizada por defecto. Codex debe esperar siempre una orden explícita del usuario antes de cambiar archivos, crear o eliminar contenido, ejecutar acciones que alteren el proyecto o modificar documentación.**
 
 La estabilidad y la simplicidad del proyecto tienen prioridad sobre agregar funcionalidades o abstracciones innecesarias.
+
+## Uso del contexto por agentes entrantes
+
+- Tratar `ai-docs/CURRENT-STATUS.md` como una fotografía del código, no como una promesa de que cada capacidad ya fue probada.
+- Usar `ai-docs/ARCHITECTURE.md` para orientarse y luego confirmar los detalles en los módulos indicados.
+- Usar `ai-docs/DECISIONS.md` para reconocer decisiones establecidas y revisar las observaciones antes de inferir que una discrepancia fue resuelta.
+- Incorporar al análisis los logs, respuestas HTTP, encabezados y tiempos que aporte el usuario.
+- No afirmar que un cambio resolvió un problema hasta que exista evidencia posterior al cambio.
