@@ -1,6 +1,7 @@
 
+const fs = require('fs/promises');
+const path = require('path');
 const config = require('./config');
-const qbit = require('./qbit');
 const downloadRegistry = require('./download-registry');
 const playbackRegistry = require('./playback-registry');
 
@@ -10,102 +11,154 @@ let cleanupRunning = false;
 let cleanupTimer = null;
 
 function getLastActivity(entry) {
-  const timestamps = [
-    entry.completedAt,
-    entry.lastAccessAt,
-  ]
+  const timestamps = [entry.completedAt, entry.lastAccessAt]
     .filter(Boolean)
     .map(value => new Date(value).getTime())
     .filter(Number.isFinite);
 
-  return timestamps.length > 0
-    ? Math.max(...timestamps)
-    : null;
+  return timestamps.length > 0 ? Math.max(...timestamps) : null;
 }
 
-function isTorrentComplete(torrent) {
-  const progress = Number(torrent.progress);
-  const amountLeft = Number(torrent.amount_left);
+function isPathInside(parent, target) {
+  const relative = path.relative(parent, target);
 
-  return (
-    Number.isFinite(progress) &&
-    progress >= 1 &&
-    Number.isFinite(amountLeft) &&
-    amountLeft === 0
+  return relative === '' || (
+    relative !== '..' &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
   );
 }
 
-async function runCleanup() {
-  if (cleanupRunning) {
+async function removeReadyContent(entry) {
+  const basePath = path.resolve(config.paths.torrents);
+  const torrentPath = path.resolve(basePath, entry.torrentName || '.');
+
+  if (!isPathInside(basePath, torrentPath)) {
+    throw new Error(
+      'READY registry path is outside the configured torrent directory'
+    );
+  }
+
+  // Un torrentName no vacío representa el directorio del contenido.
+  // Eliminamos únicamente ese directorio, nunca la raíz compartida.
+  if (entry.torrentName && entry.torrentName !== '.') {
+    await fs.rm(torrentPath, {
+      recursive: true,
+      force: true,
+    });
+
     return;
   }
+
+  // Los torrents de un solo archivo pueden estar directamente
+  // en el directorio compartido de descargas.
+  if (!Array.isArray(entry.files)) return;
+
+  for (const file of entry.files) {
+    if (typeof file.name !== 'string' || !file.name) continue;
+
+    const filePath = path.resolve(torrentPath, file.name);
+
+    if (
+      !isPathInside(torrentPath, filePath) ||
+      filePath === torrentPath
+    ) {
+      throw new Error(`Invalid READY file path: ${file.name}`);
+    }
+
+    await fs.rm(filePath, {
+      force: true,
+    });
+  }
+
+  // Limpiar subdirectorios vacíos sin eliminar nunca la raíz compartida.
+  async function pruneEmpty(directory) {
+    if (
+      !isPathInside(torrentPath, directory) ||
+      directory === torrentPath
+    ) {
+      return;
+    }
+
+    let children;
+
+    try {
+      children = await fs.readdir(directory);
+    } catch (error) {
+      if (error.code === 'ENOENT') return;
+      throw error;
+    }
+
+    for (const child of children) {
+      const childPath = path.join(directory, child);
+      const stats = await fs.stat(childPath);
+
+      if (stats.isDirectory()) {
+        await pruneEmpty(childPath);
+      }
+    }
+
+    const remaining = await fs.readdir(directory);
+
+    if (remaining.length === 0) {
+      await fs.rmdir(directory);
+    }
+  }
+
+  const directories = new Set(
+    entry.files.map(file => {
+      const filePath = path.resolve(torrentPath, file.name);
+      return path.dirname(filePath);
+    })
+  );
+
+  for (const directory of directories) {
+    let current = directory;
+
+    while (
+      current !== torrentPath &&
+      isPathInside(torrentPath, current)
+    ) {
+      await pruneEmpty(current);
+      current = path.dirname(current);
+    }
+  }
+}
+
+async function runCleanup() {
+  if (cleanupRunning) return;
 
   cleanupRunning = true;
 
   try {
     const registry = await downloadRegistry.readRegistry();
-    const torrents = await qbit.getTorrents();
-
     const now = Date.now();
-    const expirationMs =
-      config.cache.cleanupHours * 60 * 60 * 1000;
+    const expirationMs = config.cache.cleanupHours * 60 * 60 * 1000;
 
     for (const [hash, entry] of Object.entries(registry)) {
       try {
-        const torrent = qbit.findTorrentByHash(
-          torrents,
-          hash
-        );
+        // Las descargas incompletas y los registros que nunca llegaron
+        // a READY quedan intactos. No se consulta qBittorrent.
+        if (entry.status !== 'ready') continue;
 
-        if (!torrent) {
+        if (!entry.torrentName && !Array.isArray(entry.files)) {
           continue;
         }
 
-        if (!isTorrentComplete(torrent)) {
-          continue;
-        }
+        const lastActivity = getLastActivity(entry);
 
-        const state = String(torrent.state || '').toLowerCase();
-
-        if ([
-          'error',
-          'missingfiles',
-          'unknown',
-        ].includes(state)) {
-          continue;
-        }
-
-        let currentEntry = entry;
-
-        if (!currentEntry.completedAt) {
-          currentEntry = await downloadRegistry.markCompleted(hash);
-
-          if (!currentEntry) {
-            continue;
-          }
-        }
-
-        const lastActivity = getLastActivity(currentEntry);
-
-        if (!lastActivity) {
-          continue;
-        }
-
-        if (now - lastActivity < expirationMs) {
+        if (!lastActivity || now - lastActivity < expirationMs) {
           continue;
         }
 
         if (playbackRegistry.isActive(hash)) {
-          console.log(
-            `[Cleanup] Playback active, skipping: ${hash}`
-          );
-
+          console.log(`[Cleanup] Playback active, skipping: ${hash}`);
           continue;
         }
 
         const latestEntry = await downloadRegistry.get(hash);
 
-        if (!latestEntry) {
+        if (!latestEntry || latestEntry.status !== 'ready') {
           continue;
         }
 
@@ -118,22 +171,14 @@ async function runCleanup() {
           continue;
         }
 
-        if (playbackRegistry.isActive(hash)) {
-          continue;
-        }
+        if (playbackRegistry.isActive(hash)) continue;
 
-        const torrentId = String(torrent.hash).toLowerCase();
+        console.log(`[Cleanup] Removing expired READY content: ${hash}`);
 
-        console.log(
-          `[Cleanup] Removing expired torrent: ${hash} (qBittorrent ID: ${torrentId})`
-        );
-
-        await qbit.deleteTorrent(torrentId, true);
+        await removeReadyContent(latestEntry);
         await downloadRegistry.remove(hash);
 
-        console.log(
-          `[Cleanup] Successfully removed: ${hash}`
-        );
+        console.log(`[Cleanup] Successfully removed: ${hash}`);
       } catch (error) {
         console.error(
           `[Cleanup] Failed processing ${hash}:`,
@@ -142,19 +187,14 @@ async function runCleanup() {
       }
     }
   } catch (error) {
-    console.error(
-      '[Cleanup] Cleanup cycle failed:',
-      error.message
-    );
+    console.error('[Cleanup] Cleanup cycle failed:', error.message);
   } finally {
     cleanupRunning = false;
   }
 }
 
 function start() {
-  if (cleanupTimer) {
-    return;
-  }
+  if (cleanupTimer) return;
 
   console.log(
     `[Cleanup] Started. Expiration: ${config.cache.cleanupHours} hours.`
@@ -162,10 +202,7 @@ function start() {
 
   runCleanup();
 
-  cleanupTimer = setInterval(
-    runCleanup,
-    CLEANUP_INTERVAL_MS
-  );
+  cleanupTimer = setInterval(runCleanup, CLEANUP_INTERVAL_MS);
 
   if (typeof cleanupTimer.unref === 'function') {
     cleanupTimer.unref();
