@@ -51,5 +51,6 @@ Manual verification does not prove behavior for all clients, files, or concurren
 7. `.env.prod` is ignored and is not present in this checkout, so its values cannot be checked here. `docker-compose.prod.yml` expects host variables such as `TORRENTS_HOST_PATH`, `QBIT_CONFIG_PATH`, and `APP_DATA_PATH`.
 8. The README does not consistently explain how to pass the environment file to Compose for host-path interpolation.
 9. There is no automated coverage for playback, HEAD, Range, cleanup, or concurrency.
+10. **Next planned task (not implemented):** automate initial qBittorrent configuration, including WebUI credentials and the default download path from environment variables, to reduce manual setup for new deployments. No implementation approach has been selected.
 
 These observations describe known limits or differences. They do not authorize or prescribe fixes.
