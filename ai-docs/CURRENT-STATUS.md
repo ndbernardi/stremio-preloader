@@ -1,7 +1,7 @@
 # Estado actual del proyecto
 
 **Fecha del estado de referencia:** 2026-12-14  
-**Base:** inspección estática del código y la configuración presentes en el repositorio. No se ejecutaron pruebas ni se verificó el comportamiento en runtime durante este relevamiento.
+**Base:** inspección estática del código y la configuración, más una verificación manual de playback reportada por el usuario. No se ejecutaron pruebas automatizadas.
 
 ## Resumen
 
@@ -9,7 +9,7 @@ Stremio Preloader contiene una aplicación Node.js/Express que integra el addon 
 
 El producto busca resolver la frustración de reproducir películas de alta calidad con interrupciones repetidas por buffering. La estrategia implementada es precargar el torrent en el servidor y servirlo desde el filesystem una vez que está completo.
 
-La implementación de estas funciones está presente en el código, pero este relevamiento no las valida en ejecución. El proyecto no tiene una suite de pruebas configurada: el script `npm test` termina con el mensaje `Error: no test specified` y código de error. El README afirma que hubo pruebas reales de playback en un Smart TV, pero esa afirmación no se verificó aquí.
+Las funciones listadas reflejan lo que está implementado según inspección del código; no se consideran verificadas en runtime salvo donde se indique expresamente. El proyecto no tiene una suite de pruebas configurada: `npm test` termina con `Error: no test specified` y código de error. El README afirma que hubo pruebas reales de playback en un Smart TV, pero esa afirmación no se verificó aquí.
 
 ## Funcionalidades implementadas en el código
 
@@ -20,7 +20,7 @@ La implementación de estas funciones está presente en el código, pero este re
 - Registro persistente `managed-torrents.json` con los estados `pending`, `downloading`, `ready` y `error`.
 - Transición a READY condicionada a `progress >= 1` y `amount_left === 0`. Al completar, obtiene el inventario desde qBittorrent y persiste `torrentName` y archivos con índice, nombre relativo y tipo.
 - Playback local de registros READY, resolución por índice de archivo, comprobación de existencia y respuesta de archivo desde filesystem.
-- Ruta explícita `HEAD /stremio/play`: para registros READY devuelve encabezados del archivo sin abrir un stream de lectura. Está implementada en el código, pero su comportamiento posterior al cambio todavía no se ha verificado en el navegador.
+- Ruta explícita `HEAD /stremio/play`: para registros READY devuelve encabezados del archivo sin abrir un stream de lectura. El usuario confirmó que, después del cambio, Opera GX carga la película al instante.
 - Handler de HTTP Range con respuesta `206 Partial Content` para rangos válidos y `416` para rangos inválidos.
 - Validación de rutas READY con `path.resolve()` y `path.relative()`.
 - Registro en memoria de reproducciones activas para que cleanup las omita.
@@ -30,9 +30,9 @@ La implementación de estas funciones está presente en el código, pero este re
 ## Verificación disponible
 
 - **Pruebas automatizadas:** no configuradas. `package.json` define `test` como un comando que informa que no hay pruebas y finaliza con error.
-- **Ejecución de pruebas en este relevamiento:** ninguna.
+- **Ejecución de pruebas automatizadas en este relevamiento:** ninguna.
 - **Pruebas HTTP, Docker o integración con qBittorrent en este relevamiento:** ninguna.
-- **Verificación posterior del manejo HEAD:** pendiente. La captura de Opera GX aportada corresponde al comportamiento anterior a la corrección.
+- **Verificación manual del manejo HEAD:** el usuario confirmó que la película carga al instante en Opera GX después de la corrección. Esta observación verifica el caso probado en su entorno; no equivale a una prueba automatizada ni acredita otros clientes o archivos.
 - **Pruebas manuales históricas:** el README declara playback real en Smart TV con contenido 4K HDR; no se inspeccionaron evidencias ni se reprodujo esa prueba.
 
 Por lo tanto, las funciones listadas arriba están **implementadas según inspección de código**, pero no deben interpretarse como **verificadas mediante pruebas en este relevamiento**.
@@ -65,12 +65,11 @@ Estas observaciones describen diferencias visibles; no implican una decisión de
 
 - **Implementado** significa que existe una ruta o mecanismo correspondiente en el código inspeccionado.
 - **Verificado** requiere pruebas automatizadas o evidencia de runtime posterior al comportamiento descrito.
-- La corrección HEAD está implementada, pero no verificada después del cambio. No considerarla confirmada en el entorno del usuario hasta que este la pruebe.
 - Las discrepancias de Compose y variables describen el repositorio; no implican autorización ni recomendación para corregirlas.
 
-## Playback HEAD: estado de la corrección
+## Playback local
 
-Opera GX mostró una solicitud `HEAD /stremio/play` que respondió `200 OK` con `Content-Length: 11769149704`. En la implementación previa, esa solicitud tardó cerca de 7,8 minutos antes de que empezara la reproducción. El código GET abría un stream del archivo sin distinguir el método HEAD.
+El endpoint distingue las solicitudes `HEAD` de las solicitudes `GET`. Para un registro READY, HEAD devuelve metadata del archivo sin abrir su stream; GET sirve el archivo local con soporte de rangos.
 
-El código actual registra `HEAD /play` explícitamente y, para READY, devuelve metadata HTTP y termina sin crear un stream de lectura. Esta corrección está **implementada según inspección del código**; falta comprobar su tiempo de respuesta en el navegador después del cambio. No hay evidencia todavía de que el problema esté resuelto en runtime.
+La reproducción inicial lenta observada en Opera GX quedó resuelta en el caso reportado tras añadir el manejo HEAD. El usuario confirmó que ahora carga al instante. La confirmación es manual y específica de ese entorno y archivo; no hay una prueba automatizada configurada para este flujo.
 
