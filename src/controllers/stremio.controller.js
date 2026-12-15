@@ -882,9 +882,9 @@ async function play(req, res) {
     res.once('finish', releasePlayback);
     res.once('close', releasePlayback);
 
-    let entry = await downloadRegistry.get(hash);
+    let entry = await downloadRegistry.getForPlayback(hash);
 
-    if (entry) {
+    if (entry && entry.status !== 'ready') {
       try {
         await downloadRegistry.markAccess(hash);
         entry = await downloadRegistry.get(hash);
@@ -912,8 +912,10 @@ async function play(req, res) {
         return res.status(409).send('The ready torrent registry is invalid');
       }
 
+      let stats;
+
       try {
-        const stats = await fsPromises.stat(filePath);
+        stats = await fsPromises.stat(filePath);
 
         if (!stats.isFile()) {
           throw new Error('Selected path is not a file');
@@ -994,8 +996,10 @@ async function play(req, res) {
         return res.status(409).send('The ready torrent registry is invalid');
       }
 
+      let stats;
+
       try {
-        const stats = await fsPromises.stat(filePath);
+        stats = await fsPromises.stat(filePath);
 
         if (!stats.isFile()) {
           throw new Error('Selected path is not a file');

@@ -5,9 +5,11 @@ const path = require('path');
 const config = require('./config');
 
 const registryPath = path.join(config.paths.data, 'managed-torrents.json');
+const READY_PLAYBACK_CACHE_TTL_MS = 60 * 1000;
 
 let writeQueue = Promise.resolve();
 let registryCache = {};
+const readyPlaybackCache = new Map();
 
 const STATUS_RANK = {
   pending: 0,
@@ -60,6 +62,27 @@ async function readRegistry() {
 
 async function saveRegistry(registry) {
   const temporaryPath = `${registryPath}.tmp`;
+  const playbackSnapshots = [];
+  const invalidPlaybackCache = [];
+
+  for (const [hash, cached] of readyPlaybackCache) {
+    const current = registry[hash];
+
+    if (!current || current.status !== 'ready') {
+      invalidPlaybackCache.push([hash, cached]);
+      continue;
+    }
+
+    const lastAccessAt = cached.entry.lastAccessAt;
+
+    registry[hash] = {
+      ...current,
+      lastAccessAt,
+      updatedAt: lastAccessAt,
+    };
+
+    playbackSnapshots.push([hash, cached, lastAccessAt]);
+  }
 
   await fs.writeFile(
     temporaryPath,
@@ -70,6 +93,19 @@ async function saveRegistry(registry) {
   await fs.rename(temporaryPath, registryPath);
 
   registryCache = registry;
+
+  for (const [hash, cached, lastAccessAt] of playbackSnapshots) {
+    if (readyPlaybackCache.get(hash) === cached) {
+      cached.persistedAt = lastAccessAt;
+    }
+  }
+
+  for (const [hash, cached] of invalidPlaybackCache) {
+    if (readyPlaybackCache.get(hash) === cached) {
+      clearTimeout(cached.timer);
+      readyPlaybackCache.delete(hash);
+    }
+  }
 }
 
 function queueWrite(operation) {
@@ -114,6 +150,101 @@ async function get(hash) {
   const registry = await readRegistry();
 
   return registry[normalizedHash] || null;
+}
+
+function scheduleReadyPlaybackCacheFlush(hash, cached) {
+  clearTimeout(cached.timer);
+
+  cached.timer = setTimeout(() => {
+    flushReadyPlaybackCache(hash, cached).catch(error => {
+      console.error(
+        `[DownloadRegistry] Could not persist playback activity for ${hash}:`,
+        error.message
+      );
+
+      if (readyPlaybackCache.get(hash) === cached) {
+        scheduleReadyPlaybackCacheFlush(hash, cached);
+      }
+    });
+  }, READY_PLAYBACK_CACHE_TTL_MS);
+
+  cached.timer.unref?.();
+}
+
+async function flushReadyPlaybackCache(hash, cached) {
+  if (readyPlaybackCache.get(hash) !== cached) return;
+
+  cached.timer = null;
+
+  if (cached.entry.lastAccessAt === cached.persistedAt) {
+    readyPlaybackCache.delete(hash);
+    return;
+  }
+
+  await queueWrite(async () => {
+    if (readyPlaybackCache.get(hash) !== cached) return;
+
+    const registry = await readRegistry();
+    const current = registry[hash];
+
+    if (!current || current.status !== 'ready') {
+      readyPlaybackCache.delete(hash);
+      return;
+    }
+
+    registry[hash] = {
+      ...current,
+      lastAccessAt: cached.entry.lastAccessAt,
+      updatedAt: cached.entry.updatedAt,
+    };
+
+    await saveRegistry(registry);
+
+    if (readyPlaybackCache.get(hash) !== cached) return;
+
+    if (cached.entry.lastAccessAt === cached.persistedAt) {
+      readyPlaybackCache.delete(hash);
+    } else {
+      scheduleReadyPlaybackCacheFlush(hash, cached);
+    }
+  });
+}
+
+async function getForPlayback(hash) {
+  const normalizedHash = normalizeHash(hash);
+
+  if (!normalizedHash) return null;
+
+  let cached = readyPlaybackCache.get(normalizedHash);
+
+  if (cached) {
+    const now = new Date().toISOString();
+    cached.entry.lastAccessAt = now;
+    cached.entry.updatedAt = now;
+    return cached.entry;
+  }
+
+  const registry = await readRegistry();
+  const entry = registry[normalizedHash];
+
+  if (!entry || entry.status !== 'ready') return entry || null;
+
+  const now = new Date().toISOString();
+
+  cached = {
+    entry: {
+      ...entry,
+      lastAccessAt: now,
+      updatedAt: now,
+    },
+    persistedAt: entry.lastAccessAt,
+    timer: null,
+  };
+
+  readyPlaybackCache.set(normalizedHash, cached);
+  scheduleReadyPlaybackCacheFlush(normalizedHash, cached);
+
+  return cached.entry;
 }
 
 async function markAttempt(hash, details = {}) {
@@ -301,6 +432,7 @@ async function remove(hash) {
 
 module.exports = {
   get,
+  getForPlayback,
   readRegistry,
   markAttempt,
   markStarted,
