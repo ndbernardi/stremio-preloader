@@ -60,6 +60,6 @@ Manual verification does not prove behavior for all clients, files, or concurren
 6. Both qBittorrent ports are configurable through `QBIT_PORT` and `QBIT_TORRENTING_PORT`; the example defaults are WebUI `7001` and torrenting TCP/UDP `61205`.
 7. `.env.prod` is ignored and is not present in this checkout. The shared Compose file uses `DATA_PATH` as the host data root and mounts its `torrents`, `qbit-config`, and `data` subdirectories.
 8. There is no automated coverage for playback, HEAD, Range, cleanup, ETA formatting, or concurrency.
-10. qBittorrent startup configuration and password update after Compose recreation are manually verified in DEV. The weekly scheduled execution has not been independently exercised. No automated coverage is configured for this job.
+9. qBittorrent startup configuration and password update after Compose recreation are manually verified in DEV. The weekly scheduled execution has not been independently exercised. No automated coverage is configured for this job.
 
 These observations describe known limits or differences. They do not authorize or prescribe fixes.

@@ -53,7 +53,7 @@ Torrentio discovers streams. qBittorrent reports download status and provides th
 | `src/controllers/stremio.controller.js` | HTTP contract and coordination for streams, preloading, READY, and playback. |
 | `src/controllers/torrents.controller.js` | Torrent-management HTTP contract. |
 | `src/services/stremio.service.js` | Manifest, Torrentio/qBittorrent coordination, and torrent lookup rules for streams. |
-| `src/services/environment-discover.service.js` | Resolves the properties filename suffix and normalizes `NODE_ENV=dev`/`prod` to `development`/`production` for Express; other valid environment names pass through. |
+| `src/services/environment-discover.service.js` | Resolves the properties filename suffix and normalizes DEV/PROD values to `development`/`production` for Express; other valid environment names pass through. |
 | `src/services/torrents.service.js` | Validation and coordination of torrent operations. |
 | `src/repositories/torrentio.repository.js` | Torrentio HTTP client. |
 | `src/repositories/qbittorrent.repository.js` | qBittorrent Web API client. |
@@ -97,7 +97,7 @@ Cleanup runs at startup and every 15 minutes thereafter. It reads the persistent
 
 ## Add-on identity and environments
 
-`src/services/stremio.service.js` builds the manifest using `addon.id` and `addon.name` from `src/config.js`. `environment-discover.service.js` maps configured `NODE_ENV=dev`/`prod` to the matching properties suffix and normalizes the runtime value to `development`/`production` for Express. Other valid values pass through as the properties filename suffix. The config loads `app.<suffix>.properties`. DEV uses `app.dev.properties`, which defines the `.dev` ID suffix and `[DEV]` name prefix. PROD uses `app.prod.properties`, which defines the base ID and name. Shared properties remain in `app.properties`.
+`src/services/stremio.service.js` builds the manifest using `addon.id` and `addon.name` from `src/config.js`. `environment-discover.service.js` maps `NODE_ENV=dev`/`development` to the DEV suffix and runtime value, and `prod`/`production` to the PROD suffix and runtime value. Other valid values pass through as the properties filename suffix. The config loads `app.<suffix>.properties`. DEV uses `app.dev.properties`, which defines the `.dev` ID suffix and `[DEV]` name prefix. PROD uses `app.prod.properties`, which defines the base ID and name. Shared properties remain in `app.properties`.
 
 `docker-compose.yml` serves both environments; pass `.env.dev` or `.env.prod` through `--env-file`. It orders qBittorrent after the proxy's healthcheck, shares qBittorrent's persistent config volume with the proxy, mounts registry data from `DATA_PATH/data`, and sets proxy DNS servers to `1.1.1.1` and `8.8.8.8`. `PORT` controls the proxy listener, Compose host/container port mapping, and the port advertised in Stremio playback URLs; its default is 7000. The qBittorrent WebUI and torrenting ports are configurable through `QBIT_PORT` and `QBIT_TORRENTING_PORT`; the example defaults are 7001 and 61205 respectively.
 

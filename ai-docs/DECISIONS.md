@@ -32,7 +32,7 @@ The shared Torrentio base endpoint is stored as `torrentio.url` in `app.properti
 
 ### DEV and PROD use separate add-on identities
 
-The manifest identity is stored in environment-specific properties files. `environment-discover.service.js` maps configured `NODE_ENV=dev`/`prod` to the matching properties filename suffix and normalizes the runtime value to `development`/`production` for Express. Other valid values pass through directly. DEV uses `com.dbcraft.stremio-preloader.dev` and `[DEV] Stremio Preloader`. PROD uses `com.dbcraft.stremio-preloader` and `Stremio Preloader`.
+The manifest identity is stored in environment-specific properties files. `environment-discover.service.js` maps `NODE_ENV=dev`/`development` to the DEV properties suffix and runtime value, and `prod`/`production` to the PROD suffix and runtime value. Other valid values pass through directly. DEV uses `com.dbcraft.stremio-preloader.dev` and `[DEV] Stremio Preloader`. PROD uses `com.dbcraft.stremio-preloader` and `Stremio Preloader`.
 
 ### qBittorrent configuration is prepared by the API at startup
 
