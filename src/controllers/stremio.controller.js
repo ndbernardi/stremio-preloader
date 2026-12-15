@@ -1,11 +1,10 @@
 
-const axios = require('axios');
 const fs = require('fs');
 const fsPromises = require('fs/promises');
 const path = require('path');
 
 const config = require('../config');
-const qbit = require('../qbit');
+const stremioService = require('../services/stremio.service');
 const downloadRegistry = require('../download-registry');
 const playbackRegistry = require('../playback-registry');
 const sortStreams = require('../services/stream-sorter');
@@ -20,7 +19,7 @@ function manifest(req, res) {
   res.json({
     id: 'com.dbcraft.stremio-preloader',
     version: '1.0.0',
-    name: 'DBCraft Stremio Preloader',
+    name: 'Stremio Preloader',
     description: 'Torrentio streams with local torrent preloading',
     resources: ['stream'],
     types: ['movie', 'series'],
@@ -244,7 +243,7 @@ async function buildReadyMetadata(torrent) {
     .split(path.sep)
     .join('/');
 
-  const qbitFiles = await qbit.getTorrentFiles(torrent.hash);
+  const qbitFiles = await stremioService.getTorrentFiles(torrent.hash);
 
   if (!Array.isArray(qbitFiles) || qbitFiles.length === 0) {
     throw new Error('qBittorrent returned an empty or invalid file list');
@@ -519,14 +518,14 @@ async function performDownload(stream, hash) {
   });
 
   try {
-    const torrent = await qbit.getTorrentByHash(hash);
+    const torrent = await stremioService.getTorrentByHash(hash);
 
     if (!torrent) {
       const magnet = buildMagnet(stream);
 
       console.log(`[Stremio] Adding torrent ${hash}`);
 
-      const result = await qbit.addMagnet(magnet);
+      const result = await stremioService.addMagnet(magnet);
 
       if (
         typeof result === 'string' &&
@@ -557,7 +556,7 @@ async function performDownload(stream, hash) {
         `[Stremio] Resuming torrent ${hash} (qBittorrent ID: ${torrent.hash})`
       );
 
-      await qbit.resumeTorrent(torrent.hash);
+      await stremioService.resumeTorrent(torrent.hash);
     }
 
     if (isTorrentComplete(torrent)) {
@@ -765,17 +764,12 @@ async function streams(req, res) {
       });
     }
 
-    const torrentioEndpoint =
-      `${config.torrentioUrl}/stream/${type}/${encodeURIComponent(id)}.json`;
-
     console.log(`[Stremio] Requesting Torrentio: ${type}/${id}`);
 
-    let response;
+    let torrentioStreams;
 
     try {
-      response = await axios.get(torrentioEndpoint, {
-        timeout: 30000,
-      });
+      torrentioStreams = await stremioService.getStreams(type, id);
     } catch (error) {
       console.error(
         `[Stremio] Torrentio request failed for ${type}/${id}:`,
@@ -787,10 +781,6 @@ async function streams(req, res) {
         error: 'Torrentio is unavailable',
       });
     }
-
-    const torrentioStreams = Array.isArray(response.data?.streams)
-      ? response.data.streams
-      : [];
 
     let registry;
 
@@ -805,33 +795,23 @@ async function streams(req, res) {
       });
     }
 
-    // Si todos los torrents ya están READY, no consultamos qBittorrent.
-    const needsQbit = torrentioStreams.some(stream => {
-      const hash = normalizeHash(stream.infoHash);
-
-      return isValidHash(hash) && registry[hash]?.status !== 'ready';
-    });
-
     let torrents = [];
 
-    if (needsQbit) {
-      try {
-        torrents = await qbit.getTorrents();
+    try {
+        torrents = await stremioService.getTorrentsForStreams(
+        torrentioStreams,
+        registry
+      );
+    } catch (error) {
+      console.error(
+        '[Stremio] qBittorrent connection/authentication failed:',
+        error.message
+      );
 
-        if (!Array.isArray(torrents)) {
-          throw new Error('Invalid torrent list response');
-        }
-      } catch (error) {
-        console.error(
-          '[Stremio] qBittorrent connection/authentication failed:',
-          error.message
-        );
-
-        return res.status(503).json({
-          streams: [],
-          error: 'qBittorrent is unavailable',
-        });
-      }
+      return res.status(503).json({
+        streams: [],
+        error: 'qBittorrent is unavailable',
+      });
     }
 
     const processedStreams = await Promise.all(
@@ -848,7 +828,7 @@ async function streams(req, res) {
           return decorateStream(stream, null, entry, false);
         }
 
-        const torrent = qbit.findTorrentByHash(torrents, hash);
+        const torrent = stremioService.findTorrentByHash(torrents, hash);
 
         return decorateStream(stream, torrent, entry, true);
       })
@@ -976,7 +956,7 @@ async function play(req, res) {
 
     // Solamente los torrents que todavía no llegaron a READY
     // pueden utilizar qBittorrent.
-    const torrent = await qbit.getTorrentByHash(hash);
+    const torrent = await stremioService.getTorrentByHash(hash);
 
     if (torrent && isTorrentError(torrent)) {
       await persistStatus(

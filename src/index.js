@@ -1,7 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const config = require('./config');
-const qbit = require('./qbit');
+const qbit = require('./repositories/qbittorrent.repository');
 const cleanup = require('./cleanup');
 
 const torrentsRoutes = require('./routes/torrents.routes');
